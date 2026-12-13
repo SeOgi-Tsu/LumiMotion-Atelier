@@ -750,6 +750,14 @@ def cut(stack):
                 wrist_patch = (delta <= 1) & (delta > -0.16 * d) & grow(p.area, 0.127 * d)
                 br[wrist_patch] = bp[wrist_patch, :3]
                 ba[wrist_patch] = bp[wrist_patch, 3]
+        if hasattr(s, "cape_seam"):
+            # A cape casts a broad shadow. Ease from the unshaded,
+            # hidden upper arm back to the visible, shaded forearm.
+            ba[s.cape_seam & mask] = 0
+            deposit = (ba > 1) & (s.cape_lining[..., 3] > 170) & (s.cape_soft > 0.005)
+            if deposit.any():
+                value = s.cape_soft[deposit, None]
+                br[deposit] = u8(br[deposit] * (1.0 - value) + s.cape_lining[deposit, :3] * value)
         s.image(
             "Arm" + side,
             text + " · 手臂与袖口",

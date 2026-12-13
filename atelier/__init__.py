@@ -6,4 +6,4 @@ import os
 # each worker thread, in particular on machines also running streaming tools.
 os.environ.setdefault("OPENCV_OPENCL_RUNTIME", "disabled")
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"

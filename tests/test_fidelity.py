@@ -61,6 +61,49 @@ class Recovery(unittest.TestCase):
         a[55:111, 22:70] = True
         self.assertFalse(resting_fingers(a, 92, 23))
 
+    def test_lining_covers_deep_cape_after_separation(self):
+        from atelier.detail import cloth
+
+        h, w = 206, 202
+        y, x = np.ogrid[:h, :w]
+        front = (x >= 62) & (x < 140) & (y >= 23) & (y < 185)
+        arm = (x >= 148) & (x < 170) & (y >= 102) & (y < 188)
+        cape = (x >= 129) & (x < 177) & (y >= 44) & (y < 102)
+        torso = front | cape
+        solid = torso | arm
+        fabric = np.zeros((h, w, 4), "uint8")
+        fabric[solid] = 255
+        fabric[cape] = [0, 0, 255, 255]
+        clean = np.zeros_like(fabric)
+        clean[front | ((x >= 130) & (x < 170) & (y >= 44) & (y < 188))] = [216, 207, 183, 255]
+        dressed = clean.copy()
+        dressed[cape] = [82, 142, 211, 255]
+        art = dressed[..., :3].copy()
+        a = np.uint8(torso) * 255
+        stack = SimpleNamespace(
+            h=h,
+            w=w,
+            x=x,
+            y=y,
+            d=40,
+            m=SimpleNamespace(center=100, jaw=24, waist=170, shoulder=36),
+            solid=solid,
+            interior=solid,
+            alpha=np.uint8(solid) * 255,
+            rgb=dressed[..., :3],
+            extra={"fabric": fabric, "body": dressed, "lining": clean},
+            image=lambda *args, **kwargs: None,
+            paint_count=0,
+            data=[],
+            report={"plates": {"body": {"overlap": 1.0}}, "warnings": []},
+        )
+        cloth(stack, art, a, torso, arm)
+        self.assertTrue(stack.report["plates"]["lining"]["used"])
+        self.assertTrue((a[78:102, 151:166] > 128).all())
+        self.assertFalse(a[92, 175])
+        self.assertLess(abs(int(art[95, 155, 0]) - 216), 2)
+        self.assertGreater(stack.report["plates"]["lining"]["shoulderPixels"], 0)
+
     def test_cropped_and_aligned_png(self):
         art = np.zeros((22, 26, 4), dtype="uint8")
         art[4:16, 3:23] = [43, 119, 162, 255]

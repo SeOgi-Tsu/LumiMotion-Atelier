@@ -88,6 +88,27 @@ def cloth(s, base, a, torso, arms):
         )
     # Work on the real body texture. Erase each foreground feature at its
     # original position before drawing a moving duplicate.
+    if good and dressed is not None:
+        # Estimate the local colour cast from areas visible in both
+        # requests. A translated underpainting should not leave a
+        # necklace-shaped patch of warmer or cooler skin.
+        around = torso & ~grow(veil | bow | jewel, 0.055 * d) & s.interior
+        around &= (under[..., 3] > 217) & (dressed[..., 3] > 217)
+        diff = dressed[..., :3].astype("float32") - under[..., :3]
+        around &= np.max(np.abs(diff), axis=2) < 39
+        step = max(1, round(d * 0.024))
+        size = (max(1, s.w // step), max(1, s.h // step))
+        sigma = max(1, 0.168 * d / step)
+
+        def blur(field):
+            return cv.GaussianBlur(cv.resize(field, size, interpolation=cv.INTER_AREA), (0, 0), sigma)
+
+        numerator = blur(diff * around[..., None])
+        divisor = blur(around.astype("float32"))
+        correction = cv.resize(numerator / np.maximum(0.094, divisor[..., None]), (s.w, s.h))
+        under = under.copy()
+        under[..., :3] = u8(under[..., :3] + np.clip(correction, -22, 22))
+        del correction, diff
     clean = base.copy()
     opacity = a.copy()
     remove = bow | jewel
@@ -107,14 +128,20 @@ def cloth(s, base, a, torso, arms):
         # which was never visible on the dressed input. Avoid borrowing a
         # second set of arms or hands from this full-body illustration.
         core = (under[..., 3] > 93) & (y > m.jaw + 0.18 * d) & (y < m.waist - 0.28 * d) & ~arms
-        sleeve_zone = core & (y < m.shoulder + 0.996 * d) & (abs(x - m.center) < 1.84 * d)
+        # Trace the shoulder all the way to the actual arm. A fixed
+        # horizontal cutoff can leave a crescent of empty pixels when
+        # a deep ruffle is pulled aside for the layer reveal.
+        contact_band = grow(arms, 0.67 * d) if arms.any() else False
+        sleeve_zone = (
+            core & s.solid & (abs(x - m.center) < 2.02 * d) & ((y < m.shoulder + d) | contact_band)
+        )
         edge = sleeve_zone & (veil | ~torso | grow(veil, 0.09 * d))
         edge |= core & grow(bow | jewel, 0.069 * d)
         base[edge] = under[edge, :3]
         a[edge] = under[edge, 3]
         # Use a broad lining around the tie. Tight patches can look like
         # a faint second bow during the split.
-        stable = core & (abs(x - m.center) < 0.914 * d) & (y > m.shoulder + 0.42 * d)
+        stable = core & (abs(x - m.center) < 0.914 * d) & (y > m.jaw + 0.12 * d)
         where = soft(stable, max(2, 0.056 * d)) * (under[..., 3] / 255.0)
         base[:] = blend(base, under[..., :3], where)
     if veil.any():
@@ -148,8 +175,24 @@ def cloth(s, base, a, torso, arms):
             a[nearest] = under[nearest, 3]
             a[(a > 0) & ~torso & (under[..., 3] < 23) & grow(veil, 0.165 * d) & (y > m.shoulder)] = 0
             a[arms & grow(veil, 0.249 * d) & (y > m.shoulder + 0.61 * d)] = 0
-            base[sleeve_zone & veil] = under[sleeve_zone & veil, :3]
-            a[sleeve_zone & veil] = under[sleeve_zone & veil, 3]
+            join = sleeve_zone & (veil | ((a < 31) & grow(veil, 0.086 * d)))
+            join |= sleeve_zone & (a < 40) & grow(a > 94, 0.018 * d) & (under[..., 3] > 155)
+            base[join] = under[join, :3]
+            a[join] = under[join, 3]
+            s.report["plates"]["lining"]["shoulderPixels"] = int(join.sum())
+            if dressed is not None:
+                # The metallic edging belongs to the moving cape and is
+                # already covered by its tuck. Continue the upper arm with
+                # the lining instead of showing a ghost of the bright trim.
+                cap = (
+                    (y > m.shoulder + 0.171 * d)
+                    & (y < m.shoulder + 1.66 * d)
+                    & (abs(x - m.center) < 1.94 * d)
+                )
+                cap &= (under[..., 3] > 165) & (dressed[..., 3] > 110) & s.solid
+                s.cape_seam = cap & grow(veil, 0.081 * d) & grow(arms, 0.061 * d)
+                s.cape_lining = under
+                s.cape_soft = soft(grow(s.cape_seam, 0.091 * d), max(1.0, 0.083 * d))
         elif nearest.any():
             filled = nice_fill(base, cloth_core, nearest, 0.10 * d)
             base[nearest] = filled[nearest]
@@ -167,7 +210,7 @@ def cloth(s, base, a, torso, arms):
             ag = np.where(part, opacity, 0).astype("uint8")
             ag[tuck] = 255
             if good and dressed is not None:
-                top = (y < m.shoulder + 1.214 * d) & (ag > 0) & (dressed[..., 3] > 36)
+                top = (y < m.shoulder + 1.683 * d) & (ag > 0) & (dressed[..., 3] > 36)
                 rgb = rgb.copy() if rgb is clean else rgb
                 rgb[top] = dressed[top, :3]
                 ag[top] = dressed[top, 3]
@@ -195,6 +238,10 @@ def cloth(s, base, a, torso, arms):
             & ~grow(skirt, 0.094 * d)
             & ~grow(torso & ~veil, 0.035 * d)
         ] = 0
+        if hasattr(s, "cape_seam"):
+            export_seam = s.cape_seam
+            base[export_seam] = s.cape_lining[export_seam, :3]
+            a[export_seam] = s.cape_lining[export_seam, 3]
     items = []
 
     def put(*args, **kw):

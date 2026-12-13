@@ -10,12 +10,13 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageOps
 
 from atelier.install import unpack
 from atelier.jobs import ROOT, Lease, Manager, NeedReview
 from atelier.providers import ZZ_PARTS, Uncertain
-from atelier.vision import align_output, canvas, rgba
+from atelier.vision import align_output, analyze, canvas, rgba, skinfield
 
 
 def small(source):
@@ -229,6 +230,35 @@ class LocalJobs(unittest.TestCase):
         self.assertEqual(len(list(home.iterdir())), 1)
         with self.assertRaises(NeedReview):
             unpack(home, ROOT / "example/v1", "../xx")
+
+    def test_pose_across_backgrounds_and_resampling(self):
+        # Measure drift in eye-distance units instead of requiring a fixed
+        # pixel location or relying on a project-specific detector.
+        original = Image.open(ROOT / "example/portrait.png").convert("RGBA")
+        original.thumbnail((464, 685))
+        _, _, neutral, _ = analyze(np.array(original))
+        paint = np.array(original)
+        skin = skinfield(paint)
+        paint[skin, 2] = paint[skin, 0] - 4
+        paint[skin, 1] = paint[skin, 0] - 26
+        matte = Image.new("RGB", original.size, "#fffbfa")
+        matte.paste(original, (0, 0), original.getchannel("A"))
+        off = Image.new("RGBA", (original.width + 150, original.height + 20))
+        off.alpha_composite(original, (41, 11))
+        for source, fmt, x, y in [
+            (matte, "JPEG", neutral.center, neutral.ey),
+            (Image.fromarray(paint), "PNG", neutral.center, neutral.ey),
+            (ImageOps.mirror(original), "WEBP", original.width - neutral.center, neutral.ey),
+            (off, "PNG", neutral.center + 41, neutral.ey + 11),
+        ]:
+            data = io.BytesIO()
+            source.save(data, fmt)
+            _, _, lm, report = analyze(rgba(data.getvalue()))
+            self.assertEqual(lm.mode, "local")
+            self.assertLess(abs(lm.center - x), neutral.distance * 0.09)
+            self.assertLess(abs(lm.ey - y), neutral.distance * 0.09)
+            self.assertLess(abs(lm.distance - neutral.distance), neutral.distance * 0.14)
+            self.assertFalse(report["warnings"])
 
     def test_canvas_roundtrip(self):
         raw = rgba(self.art)[:439]

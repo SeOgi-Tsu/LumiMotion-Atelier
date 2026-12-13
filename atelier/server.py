@@ -74,6 +74,21 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(50)
 
     def reply(self, status, data=b"", mime="application/json; charset=utf-8", headers=None):
+        # Some Windows TCP stacks reset a socket closed with unread POST data.
+        # Discard only a small, bounded control body on an early refusal so
+        # clients receive the actual error. Never parse it or start a job.
+        if status >= 400 and self.command == "POST" and not getattr(self, "received", False):
+            length = self.headers.get("Content-Length", "")
+            if (
+                not self.headers.get("Transfer-Encoding")
+                and re.fullmatch(r"[0-9]{1,6}", length)
+                and int(length) <= 100000
+            ):
+                self.connection.settimeout(1.5)
+                try:
+                    self.rfile.read(int(length))
+                except (OSError, TimeoutError):
+                    pass
         if isinstance(data, (dict, list)):
             data = json.dumps(
                 data, ensure_ascii=False, allow_nan=False, separators=(",", ":")
@@ -119,6 +134,7 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", "-1"))
         if n < 0 or n > maximum:
             raise NeedReview("文件超过限制。")
+        self.received = True
         data = self.rfile.read(n)
         if len(data) != n:
             raise NeedReview("没有收到完整文件。")

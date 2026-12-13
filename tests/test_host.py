@@ -95,7 +95,10 @@ class Host(unittest.TestCase):
         with patch("atelier.install.detect", return_value=home):
             path = "/api/job/example/install"
             self.assertEqual(self.issue(path, {})[0], 422)
-            self.assertEqual(self.issue(path, choice, auth=False)[0], 403)
+            for _ in range(16):
+                code, body = self.issue(path, choice, auth=False)
+                self.assertEqual(code, 403)
+                self.assertIn("重新加载", json.loads(body)["error"])
             self.assertEqual(self.issue(path, {**choice, "generation": 0})[0], 422)
             self.assertEqual(list(home.iterdir()), [])
             self.assertEqual(self.issue(path, choice)[0], 201)

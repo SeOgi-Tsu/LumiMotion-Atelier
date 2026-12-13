@@ -315,12 +315,27 @@ def skinfield(a):
     return warm & (r - g < 104) & (r - b < 128) & (a[:, :, 3] > 86)
 
 
-def local_marks(src, alpha, narrow_skin=True):
+def local_marks(src, alpha, narrow_skin=True, cool=False):
     h, w = alpha.shape
     x0, y0, cw, ch = box(alpha > 100)
-    skin = skinfield(src)
     scale = min(w, h) / 800
     R, G, B = [q.astype(np.int16) for q in cv.split(src[..., :3])]
+    # Use the estimated foreground as well as the original alpha. In a JPEG,
+    # a warm white backdrop would otherwise count as part of the face.
+    if cool:
+        skin = (
+            (R - G >= 7)
+            & (B - G <= 32)
+            & (R - B >= -4)
+            & (R > 139)
+            & (G > 80)
+            & (B > 55)
+            & (R - G < 99)
+            & (R - B < 127)
+            & (alpha > 128)
+        )
+    else:
+        skin = skinfield(src) & (alpha > 86)
     narrow = skin & (R - G >= 9) & (R - B >= 16)
     narrow = grow(close(grow(narrow, -1), max(1, round(3 * scale))), 1)
     rows, _ = parts(narrow, max(30, w * h // 8000))
@@ -468,6 +483,11 @@ def landmarks(src, alpha, labels=None, extras=None, manual=None):
     if pair is None:
         pair = local_marks(src, alpha) or local_marks(src, alpha, False)
         confidence = 0.61
+        if pair is None:
+            # A cooler complexion can turn blue around dark lashes after
+            # downsampling or JPEG/WebP chroma subsampling.
+            pair = local_marks(src, alpha, False, cool=True)
+            confidence = 0.51
         mode = "local"
     if pair is None:
         # Geometric guess for manual preview; publishing code surfaces a warning.

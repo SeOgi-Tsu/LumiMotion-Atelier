@@ -9,7 +9,11 @@
     <link rel="stylesheet" href="/ui/studio.css" />
     <script defer src="/ui/rig.js"></script>
     <script defer src="/ui/stage.js"></script>
+    <link rel="stylesheet" href="/ui/audition.css" />
+    <script defer src="/ui/voice.js"></script>
+    <script defer src="/ui/video.js"></script>
     <script defer src="/ui/app.js"></script>
+    <script defer src="/ui/audition.js"></script>
   </head>
   <body>
     <header id="header">
@@ -28,6 +32,9 @@
       </button>
       <i class="rule"></i>
       <button class="line" id="import"><i data-icon="upload"></i>导入立绘</button>
+      <button id="openStage" disabled title="开播试镜 · 换上自己的声音">
+        <i data-icon="camera"></i><span>开播试镜</span>
+      </button>
       <button class="accent" id="export" disabled><i data-icon="box"></i>导出模型</button>
       <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden />
     </header>
@@ -162,6 +169,114 @@
     </nav>
     <div id="drop" hidden>松开鼠标，导入这张立绘</div>
     <div id="toast" hidden role="status"></div>
+    <dialog id="audition" aria-labelledby="avName">
+      <div class="avHead">
+        <button type="button" id="avClose"><i data-icon="back"></i><span>返回制模</span></button>
+        <i class="avRule"></i><span class="avTitle" id="avName">开播试镜</span>
+        <span class="avBadge">试镜</span>
+        <div class="space"></div>
+        <button type="button" id="avFull" class="avIcon" aria-label="全屏" title="全屏">
+          <i data-icon="avExpand"></i>
+        </button>
+        <button type="button" id="avShot" class="avIcon" aria-label="保存当前帧" title="保存当前帧 PNG">
+          <i data-icon="avSnapshot"></i>
+        </button>
+        <button type="button" id="avSave" title="保存上次试镜。重新录制后会替换此片段。" hidden>
+          <i data-icon="downfile"></i><span>保存录像</span>
+        </button>
+        <button type="button" id="avRecord" title="按 60 fps 生成带配音的 WebM，完成后点击保存录像">
+          <i class="avRecDot"></i><span>导出视频</span>
+        </button>
+      </div>
+      <div class="avBody">
+        <div class="avFrame">
+          <canvas
+            id="avCanvas"
+            width="1280"
+            height="720"
+            aria-label="模型口播试镜画面，双击切换全屏"
+          ></canvas>
+          <div id="avMessage" role="status"></div>
+        </div>
+      </div>
+      <div class="avControl">
+        <div class="avControlInner">
+          <div class="avTransport">
+            <button type="button" id="avPlay" aria-label="播放试音" title="播放或暂停（空格）" disabled>
+              <i data-icon="play"></i>
+            </button>
+            <div class="avTrack">
+              <div class="avCaption">
+                <b id="avLabel">本地合成示范台词</b>
+                <span class="space"></span>
+                <span id="avClock">00:00 / 00:00</span>
+              </div>
+              <div class="avWave">
+                <canvas id="avWaveform"></canvas>
+                <input
+                  id="avSeek"
+                  type="range"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  value="0"
+                  aria-label="台词进度"
+                  disabled
+                />
+              </div>
+            </div>
+            <button type="button" id="avVoice"><i data-icon="wave"></i>换录音</button>
+            <input type="file" id="avFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" hidden />
+            <button
+              type="button"
+              id="avReset"
+              class="avIcon"
+              title="恢复示范台词"
+              aria-label="恢复示范台词"
+              hidden
+            >
+              <i data-icon="reset"></i>
+            </button>
+            <button type="button" id="avMotion" title="保存本次口型的 motion3.json，不含音频">
+              <i data-icon="downfile"></i><span>口型轨</span>
+            </button>
+          </div>
+          <div class="avTools">
+            <div class="avTabs" role="group" aria-label="镜头">
+              <button type="button" data-shot="talk" aria-pressed="true">口播</button>
+              <button type="button" data-shot="full">全身</button>
+              <button type="button" data-shot="pip">右下角</button>
+              <button type="button" data-shot="compare">原画对照</button>
+            </div>
+            <label class="avSelect"
+              ><span class="avSwatch"></span>
+              <select id="avRoom" aria-label="试镜背景">
+                <option value="sakura">花间电台</option>
+                <option value="swan">月下琴房</option>
+                <option value="cream">米白摄影棚</option>
+                <option value="green">纯色绿幕</option>
+                <option value="custom">本地图片…</option></select
+              ><i data-icon="down"></i>
+            </label>
+            <input type="file" id="avLocal" accept="image/png,image/jpeg,image/webp" hidden />
+            <div class="space"></div>
+            <button type="button" id="avGesture" aria-pressed="true" title="自动打招呼、靠近镜头、单眨眼">
+              <i data-icon="check"></i>自动表演
+            </button>
+            <label class="avGain"
+              >开口<input
+                type="range"
+                min="35"
+                max="155"
+                value="100"
+                id="avGain"
+                aria-label="口型强度"
+              /><span id="avGainNum">100%</span></label
+            >
+          </div>
+        </div>
+      </div>
+    </dialog>
     <dialog id="sheet" aria-labelledby="sheetTitle">
       <div class="sheet-title">
         <h2 id="sheetTitle"></h2>

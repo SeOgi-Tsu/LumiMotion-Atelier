@@ -103,11 +103,36 @@ def combinations(axes):
         yield dict(zip(names, row[::-1]))
 
 
-def chain_ids(nx, ny):
+def chain_ids(nx, ny, alpha=None):
     start = np.arange(nx * ny, dtype="int32")
     a = start + start // nx
     b = a + nx + 1
-    return np.stack([a, b, a + 1, a + 1, b, b + 1], axis=1).astype("<u2")
+    ids = np.stack([a, b, a + 1, a + 1, b, b + 1], axis=1).astype("<u2")
+    if alpha is None:
+        return ids
+    # Retain every grid coordinate for the affine fallback and the expression
+    # keys. Only submit triangles that may sample visible paint, with a guard
+    # for antialiasing, mip levels and the finest hair/eyelash strokes.
+    h, w = alpha.shape
+    occupied = cv.integral((alpha > 0).astype("uint8"))
+
+    def edges(pixels, n):
+        v = np.linspace(0, pixels, n + 1)
+        return (
+            np.maximum(0, np.floor(v[:-1]).astype(int) - 4),
+            np.minimum(pixels, np.ceil(v[1:]).astype(int) + 4),
+        )
+
+    l, r = edges(w, nx)
+    t, b = edges(h, ny)
+    area = (
+        occupied[b[:, None], r]
+        - occupied[t[:, None], r]
+        - occupied[b[:, None], l]
+        + occupied[t[:, None], l]
+    )
+    keep = area.ravel() > 0
+    return ids[keep] if keep.any() else ids
 
 
 class Binding:
@@ -168,7 +193,14 @@ class Binding:
         ]:
             add(k, label, "飘动")
         add("Shoulder", "肩线", "躯干")
+        add("Hem", "下摆 · 回弹", "飘动")
         for layer in self.stack.data:
+            if layer.role == "ear":
+                title = "画面左" if layer.side == "R" else "画面右"
+                add("Ear" + layer.side, title + " · 耳尖", "飘动")
+            if layer.role == "tail":
+                add("TailSway", "尾巴 · 摆动", "飘动", (-1, -0.5, 0, 0.5, 1))
+                add("TailTip", "尾巴 · 末端", "飘动")
             if layer.role != "hand":
                 continue
             side = layer.side
@@ -225,7 +257,7 @@ class Binding:
                 axes,
                 frames,
                 uv,
-                chain_ids(nx, ny),
+                chain_ids(nx, ny, layer.pixels[..., 3]),
                 alpha,
                 page,
                 self.ids[layer.mask] if layer.mask else -1,
@@ -247,13 +279,15 @@ class Binding:
         def weight(x, y, s):
             z = s["WeightShift"]
             a = smooth(y, M.waist + 1.1 * d, ey)
-            return x + (0.014 + 0.096 * a) * d * z, y + 0.007 * (x - cx) * a * z
+            low = 1 - smooth(y, M.waist + 0.93 * d, M.waist + 3.23 * d)
+            return x + (0.014 * low + 0.096 * a) * d * z, y + 0.007 * (x - cx) * a * z
 
         root = warp("Weight", -1, ["WeightShift"], canvas, 8, 26, weight)
 
         def body(x, y, s):
             z = s["BodyAngleZ"]
             a = 1 - 0.89 * smooth(y, M.waist - 0.42 * d, M.waist + 2 * d)
+            a *= 1 - smooth(y, M.waist + 2.04 * d, M.waist + 4.23 * d)
             sx, sy = rotate(x, y, cx, M.waist, z * 0.52 * a)
             u = s["BodyAngleX"] / 10
             v = s["BodyAngleY"] / 10
@@ -385,7 +419,60 @@ class Binding:
                     f *= 1 - smooth(abs(x - cx), 0.41 * d, 1.23 * d)
                     return (x + d * 0.148 * yaw * f, y - d * 0.111 * pitch * f)
 
-                self.mesh(layer, root, ["AngleX", "AngleY"], neck)
+                garment = root
+                lx, ly, w, h = layer.bounds
+                offset = max(0, round(M.waist + 1.4 * d - ly))
+                outside = abs(lx + np.arange(w) - cx) > 1.73 * d
+                # Only add a hem when there is a substantial amount of paint
+                # *outside* the legs below the waist. Never slide the feet.
+                if (
+                    offset < h
+                    and np.count_nonzero(layer.pixels[offset:, outside, 3] > 95) > 0.41 * d * d
+                ):
+
+                    def swing(x, y, s):
+                        out = smooth(abs(x - cx), 1.39 * d, 3.16 * d)
+                        low = smooth(y, M.waist + 1.01 * d, min(ly + h, M.waist + 6.65 * d))
+                        f = out * low * self.flow
+                        phase = s["Hem"] + 0.41 * s["Wind"]
+                        shift = phase * d * 0.155 * f
+                        return x + shift, y - 0.18 * shift * np.tanh(
+                            (x - cx) / d
+                        ) - 0.017 * f * d * phase * phase
+
+                    garment = warp("Hem", root, ["Hem", "Wind"], canvas, 22, 28, swing)
+                self.mesh(layer, garment, ["AngleX", "AngleY"], neck)
+            elif role == "ear":
+                k = "Ear" + side
+                x0, y0, w, h = layer.bounds
+
+                def flick(x, y, s):
+                    # Only free the tip above the crown. The hidden base
+                    # shares its transform with the skull.
+                    f = smooth(y, y0 + 0.56 * h, y0 + 0.008 * h)
+                    amp = s[k] * self.flow
+                    ax = x0 + w * (0.5 - 0.17 * sign)
+                    bx, by = rotate(x, y, ax, y0 + 0.65 * h, sign * 13.8 * f * amp)
+                    return bx, by + 0.095 * h * f * amp
+
+                self.mesh(layer, skull_pa, [k], flick)
+            elif role == "tail":
+                px, py = layer.details["pivot"]
+                _, y0, _, h = layer.bounds
+                up = layer.details["up"]
+                reach = max(d, py - y0 if up else y0 + h - py)
+
+                def sway(x, y, s):
+                    # Keep the clothing seam planted. Propagate the motion
+                    # along the visible length of a curled or hanging tail.
+                    distance = (py - y) if up else (y - py)
+                    body = smooth(distance, 0.11 * reach, 0.88 * reach)
+                    tip = smooth(distance, 0.42 * reach, reach)
+                    turn = body * s["TailSway"] * 5.6 + tip * s["TailTip"] * 4.48
+                    bx, by = rotate(x, y, px, py, self.flow * turn)
+                    return bx, by + tip * 0.078 * d * self.flow * s["TailTip"]
+
+                self.mesh(layer, root, ["TailSway", "TailTip"], sway)
             elif role == "arm":
 
                 def arm(x, y, s):
@@ -557,7 +644,11 @@ class Binding:
         if role == "pin":
 
             def move(x, y, s):
-                return rotate(x, y, x0 + w / 2, y0 + 0.29 * h, 2.42 * self.flow * s["PinSwing"])
+                long = h > 1.38 * w
+                f = smooth(y, y0 + 0.37 * h, y0 + 0.99 * h) if long else 0.36
+                return rotate(
+                    x, y, x0 + w / 2, y0 + 0.43 * h, (0.32 + 5.96 * f) * self.flow * s["PinSwing"]
+                )
 
             self.mesh(layer, pa, ["PinSwing"], move)
             return

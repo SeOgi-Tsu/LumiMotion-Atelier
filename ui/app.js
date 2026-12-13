@@ -7,6 +7,8 @@ const escapeText = (v) =>
     (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[x],
   );
 const icons = {
+  avExpand: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4',
+  avSnapshot: 'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   down: 'M6 9l6 6 6-6',
   up: 'M6 15l6-6 6 6',
   fold: 'M7 9l5-5 5 5M7 15l5 5 5-5',
@@ -80,6 +82,8 @@ const engines = {
   rh: 'RunningHub',
   workbench: 'RH 本机工作台',
   zzai: 'ZZAI',
+  gemini: 'Google Gemini 官方 API',
+  flow: 'Google Flow · 导回图层',
   local: '本地草稿',
   example: '运行示例',
 };
@@ -88,7 +92,7 @@ const terminal = (j) => !j || !!states[j.status];
 const sample = () => job?.id === 'example';
 const edited = () => !!job?.generation;
 const localRecovery = () => job?.status !== 'done' && ['rebuild', 'salvage'].includes(job?.operation);
-const direct = (e) => e === 'rh' || e === 'zzai';
+const direct = (e) => ['rh', 'zzai', 'gemini'].includes(e);
 const sid = (id) => '/api/job/' + id;
 const base = (j) => sid(j.id) + '/v' + j.generation;
 
@@ -265,6 +269,7 @@ function chooseMobile(v) {
 
 /* Viewport and playback. */
 function resize() {
+  if ($('audition').open) return;
   const box = $('stage').getBoundingClientRect();
   const ratio = Math.min(2, devicePixelRatio || 1, 2500 / Math.max(1, box.width, box.height));
   for (const cv of [$('draw'), $('guide')]) {
@@ -538,7 +543,7 @@ function drawCurve() {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!job || !$('stage').clientWidth) return;
+  if ($('audition').open || !job || !$('stage').clientWidth) return;
   if (playing) {
     if (previous) elapsed += Math.min(0.16, (now - previous) / 1000) * speed;
     previous = now;
@@ -676,10 +681,10 @@ on(
 
 /* Actual pieces, texture miniatures and local selection. */
 const groups = [
-  ['头发与配饰', ['pin', 'fringe', 'lock', 'back']],
+  ['头发与配饰', ['ear', 'pin', 'fringe', 'lock', 'back']],
   ['眼睛与眉毛', ['eye', 'iris', 'lash', 'lid', 'brow']],
   ['面部与嘴型', ['face', 'blush', 'lip', 'mouth']],
-  ['身体与衣袖', ['body', 'arm', 'sleeve', 'hand', 'finger', 'paper']],
+  ['身体与衣袖', ['body', 'arm', 'sleeve', 'hand', 'finger', 'tail', 'paper']],
 ];
 function layerPanel() {
   if (!scene) return;
@@ -1001,7 +1006,11 @@ function motionPanel() {
     });
   }
   const hair = addPanel('发丝与衣袖');
-  sliderList(hair, ['Wind', 'HairSideTip', 'HairBackTip', 'Sleeve']);
+  sliderList(hair, ['Wind', 'HairSideTip', 'HairBackTip', 'PinSwing', 'Sleeve', 'Hem']);
+  if (['EarR', 'EarL', 'TailSway'].some((n) => painter.rig.index['Param' + n])) {
+    const anim = addPanel('耳朵与尾巴');
+    sliderList(anim, ['EarR', 'EarL', 'TailSway', 'TailTip']);
+  }
   $('rightFoot').innerHTML =
     ic('wave') +
     '<span>' +
@@ -1058,18 +1067,154 @@ const names = {
   mouth: '说话口型',
   decompose: '图层拆分与补画',
 };
+let flowChoices = new Map(),
+  flowBusy = false;
+function flowRoles() {
+  const picks = {};
+  if (flowBusy) throw Error('正在导入图层，请稍候。');
+  for (const row of job.flowFiles || []) {
+    const role = flowChoices.get(row.id) ?? row.role;
+    if (!role) continue;
+    if (picks[role]) throw Error('“' + names[role] + '”重复了，请核对图层。');
+    picks[role] = row.id;
+  }
+  return picks;
+}
+async function flowImport(files, reset = false) {
+  if (flowBusy || (!files.length && !reset)) return;
+  const id = job.id,
+    prefix = sid(id) + '/flow/';
+  flowBusy = true;
+  const info = $('flowInfo');
+  try {
+    if (reset) {
+      const updated = await request(prefix + 'reset', {});
+      if (job.id === id) {
+        job = updated;
+        flowChoices.clear();
+      }
+    } else {
+      for (const [i, file] of files.entries()) {
+        if (job.id !== id) break;
+        if (!/\.(png|zip)$/i.test(file.name)) throw Error('请选择全画布 PNG 或 ZIP。');
+        if (file.size > 96 * 1024 * 1024) throw Error('请分批导入，每次最多 96 MB。');
+        info.textContent = '核对画布　' + (i + 1) + ' / ' + files.length;
+        const updated = await request(prefix + 'upload', file, 'json', {
+          'X-File-Title': encodeURIComponent(file.name),
+        });
+        if (job.id === id) job = updated;
+      }
+    }
+  } catch (e) {
+    toast(e.message, 6500);
+  } finally {
+    flowBusy = false;
+    if (job?.id === id && engine === 'flow' && activeTab === 'adjust') {
+      switchTab('adjust', true);
+      taskList();
+    }
+  }
+}
+function flowPanel(b) {
+  const id = job.id,
+    files = job.flowFiles || [],
+    prefix = sid(id) + '/flow/';
+  b.insertAdjacentHTML(
+    'beforeend',
+    '<p class="note">先下载工作包，把其中的 source.png 交给自己的 Flow。在图片编辑中用 Image Extract 提取图层，下载全画布透明 PNG 后拖回这里。Flow 侧操作和扣点由你控制。</p>' +
+      '<div class="flowLinks">' +
+      btn('flowKit', '工作包', 'downfile', 'line') +
+      '<a class="flowGo" href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">打开 Flow ↗</a></div>' +
+      '<input type="file" id="flowInput" hidden multiple accept=".png,.zip">' +
+      btn('flowPick', '导入 PNG 或 ZIP', 'upload', 'line wide') +
+      '<div class="row"><span id="flowInfo" class="note">' +
+      (files.length ? files.length + ' 张 · 核对下方部件' : '可多选，保持完整画布') +
+      '</span><div class="space"></div>' +
+      (files.length ? btn('flowClear', '清空列表', '', 'sub') : '') +
+      '</div>' +
+      '<div id="flowFiles"></div><p class="note">至少选身体、素面和一层头发。需要独立的手、兽耳或尾巴时，另加分区图。底色、整张合成图选择“忽略”。</p>',
+  );
+  on('flowKit', async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      const url = URL.createObjectURL(await blob(prefix + 'kit')),
+        a = document.createElement('a');
+      a.href = url;
+      a.download = 'Flow-Handoff.zip';
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 45000);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  on('flowPick', () => $('flowInput').click());
+  on('flowInput', (e) => flowImport([...e.target.files]), 'change');
+  on('flowClear', () => flowImport([], true));
+  const roles = {
+    '': '忽略',
+    ...Object.fromEntries(Object.entries(names).filter(([k]) => k !== 'decompose')),
+  };
+  for (const [i, row] of files.entries()) {
+    const key = 'flowRow' + i,
+      slot = 'flowChoice' + i;
+    const pick = flowChoices.get(row.id) ?? row.role;
+    $('flowFiles').insertAdjacentHTML(
+      'beforeend',
+      '<div class="flowRow"><img id="' +
+        key +
+        '" alt="部件 ' +
+        (i + 1) +
+        '">' +
+        option(slot, roles, pick, '部件 ' + (i + 1)) +
+        '</div>',
+    );
+    const icon = $(key);
+    icon.tabIndex = 0;
+    icon.title = '放大部件';
+    icon.setAttribute('role', 'button');
+    icon.onclick = () => {
+      sheet(
+        '导入部件 ' + (i + 1),
+        '<div class="slotLarge"><img id="slotImage" alt="放大部件"></div><p class="note">原始画布　' +
+          Number(row.width) +
+          ' × ' +
+          Number(row.height) +
+          ' px</p>',
+      );
+      previewImage($('slotImage'), prefix + row.id);
+    };
+    icon.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        icon.click();
+      }
+    };
+    previewImage(icon, prefix + row.id);
+    on(slot, (e) => flowChoices.set(row.id, e.target.value), 'change');
+  }
+}
+
 function maxJobs() {
   return engine === 'local' || engine === 'example'
     ? 0
-    : state.limits[engine === 'zzai' ? 'zzai' : 'rh'][tier === 'base' ? 0 : 1];
+    : state.limits[engine === 'workbench' ? 'rh' : engine][tier === 'base' ? 0 : 1];
 }
 function plan() {
   if (!maxJobs()) return [];
-  const ids = engine === 'zzai' ? ['map', 'decompose', 'closed', 'mouth'] : Object.keys(names);
+  const ids = ['zzai', 'gemini'].includes(engine)
+    ? ['map', 'decompose', 'closed', 'mouth']
+    : Object.keys(names);
   return ids.slice(0, maxJobs());
 }
 function billing() {
   const costs = Object.values(job.tasks || {}).filter((v) => v.cost != null && Number.isFinite(+v.cost));
+  if (engine === 'gemini') return '用量请在 Google AI Studio 查看';
+  if (engine === 'flow') return '本机合成 · Flow 另行计费';
   if (!costs.length) return '';
   const sum = costs.reduce((s, v) => s + Number(v.cost), 0);
   const units = new Set(costs.map((v) => v.currency || ''));
@@ -1258,6 +1403,56 @@ function summaryPanel() {
     });
   }
 }
+function guideEngine() {
+  const rows = [
+    ['local', '第一次试做', '用本机保留整张底稿，单独做眼睛和嘴。免费试定位、试镜和 VTS 导入。'],
+    [
+      state.managed ? 'workbench' : 'rh',
+      '有 RH 国际站会员',
+      '逐项补画。标准最多 4 项，精拆最多 8 项。需要 NORMAL 通道及指定应用权限。',
+    ],
+    [
+      'gemini',
+      '有 Google API 项目',
+      '用自己的 Gemini API Key。标准最多 2 项，精拆最多 4 项。费用记在 API 项目。',
+    ],
+    [
+      'flow',
+      '平常用 Flow 网页',
+      '先下载工作包，在自己的 Flow 里手动提取图层，再拖回 PNG 或 ZIP。本机绑定不额外请求 API。',
+    ],
+    ['zzai', '有 ZZAI 账号', '标准最多 2 项，精拆最多 4 项。此通道会为上传图生成临时公网链接。'],
+  ];
+  sheet(
+    '选择制作通道',
+    '<p class="note">点一行只切换通道，不会上传立绘。云端按实际用量计费，一项任务可能包含多张图片。</p>' +
+      '<div class="providerRows">' +
+      rows
+        .map(
+          ([k, t, desc]) =>
+            '<button type="button" data-channel="' +
+            k +
+            '"><span><b>' +
+            t +
+            '</b><small>' +
+            engines[k] +
+            '</small></span><span>' +
+            desc +
+            '</span></button>',
+        )
+        .join('') +
+      '</div>',
+  );
+  for (const b of all('[data-channel]'))
+    b.onclick = () => {
+      const chosen = b.dataset.channel;
+      closeSheet();
+      if (chosen === engine) return;
+      engine = chosen;
+      taskList();
+      switchTab('adjust', true);
+    };
+}
 function formPanel() {
   const ready = job.status === 'ready',
     done = job.status === 'done',
@@ -1268,12 +1463,12 @@ function formPanel() {
     const b = addPanel('制作自己的模型');
     b.insertAdjacentHTML(
       'beforeend',
-      '<p class="note">这里的凛是一张真实立绘的拆件结果。导入一张正面图，选择生成通道，就能建立自己的项目。</p>' +
-        btn('sampleTry', '用凛的原图另建项目', 'plus', 'line'),
+      '<p class="note">这里的花铃是一张真实立绘的拆件结果。导入一张正面图，选择生成通道，就能建立自己的项目。</p>' +
+        btn('sampleTry', '用花铃的原图另建项目', 'plus', 'line'),
     );
     on('sampleTry', async () => {
       try {
-        await importFile(await blob(sid('example') + '/portrait.png'), '凛 · 练习');
+        await importFile(await blob(sid('example') + '/portrait.png'), '花铃 · 练习');
       } catch (e) {
         toast(e.message);
       }
@@ -1315,10 +1510,15 @@ function formPanel() {
       '<p class="note">仅使用已下载的部件继续绑定。</p>',
     );
   if (!done && !localRecovery()) {
-    const b = addPanel(ready ? '生成通道' : '原任务通道');
-    const opts = state.managed
-      ? { workbench: engines.workbench, zzai: 'ZZAI', local: '本地草稿' }
-      : { rh: 'RunningHub', zzai: 'ZZAI', local: '本地草稿' };
+    const b = addPanel(ready ? '生成通道' : '原任务通道', ready ? btn('howChoose', '怎么选', 'help') : '');
+    if (ready) on('howChoose', guideEngine);
+    const opts = {
+      ...(state.managed ? { workbench: engines.workbench } : { rh: engines.rh }),
+      zzai: engines.zzai,
+      gemini: engines.gemini,
+      flow: engines.flow,
+      local: engines.local,
+    };
     b.insertAdjacentHTML(
       'beforeend',
       ready ? option('engine', opts, engine, '生成通道') : '<p class="note">' + engines[engine] + '</p>',
@@ -1333,20 +1533,24 @@ function formPanel() {
         },
         'change',
       );
-    if (engine !== 'local') {
+    if (engine === 'flow') {
+      flowPanel(b);
+    } else if (engine !== 'local') {
       if (direct(engine)) {
         b.insertAdjacentHTML(
           'beforeend',
           '<label class="field"><span>' +
-            engines[engine] +
+            (engine === 'gemini' ? 'Gemini' : engines[engine]) +
             ' API Key</span><input type="password" autocomplete="new-password" spellcheck="false" placeholder="仅用于这次任务" id="secret"></label>' +
             '<p class="note">' +
-            (engine === 'zzai'
-              ? '使用 ZZAI 上传接口和 NB3 分层服务。此通道仅通过协议模拟测试。'
-              : '使用个人会员普通通道，需有该应用的调用权限。') +
+            (engine === 'gemini'
+              ? '使用自己的 Gemini API Key。Google 按 API 用量计费，和 Flow 点数分开。已用模拟回执验证。'
+              : engine === 'zzai'
+                ? '使用 ZZAI 上传接口和 NB3 分层服务。此通道仅通过协议模拟测试。'
+                : '使用个人会员普通通道，需有该应用的调用权限。') +
             '</p>',
         );
-        if (job.status === 'uncertain')
+        if (job.status === 'uncertain' && engine !== 'gemini')
           b.insertAdjacentHTML(
             'beforeend',
             '<label class="field"><span>原任务号</span><input id="task" autocomplete="off" placeholder="从服务商的任务记录复制"></label>',
@@ -1447,9 +1651,21 @@ function formPanel() {
     r.innerHTML = btn('build', '在本机重新绑定', 'reset', 'accent wide');
     on('build', () => submit('rebuild'));
   } else {
-    const text = ready ? (engine === 'local' ? '生成本地草稿' : '核对并制作') : '继续原任务';
+    const text =
+      engine === 'flow' && !localRecovery()
+        ? '使用已导图层绑定'
+        : ready
+          ? engine === 'local'
+            ? '生成本地草稿'
+            : '核对并制作'
+          : '继续原任务';
     r.innerHTML = btn('build', text, '', 'accent wide');
-    $('build').disabled = !localRecovery() && engine === 'workbench' && !state.workbench;
+    $('build').disabled =
+      !localRecovery() &&
+      ((engine === 'workbench' && !state.workbench) ||
+        (engine === 'flow' && !job.flowFiles?.length) ||
+        (engine === 'gemini' && job.status === 'uncertain'));
+    if (engine === 'gemini' && job.status === 'uncertain') $('build').textContent = '已阻止重复提交';
     on('build', () => {
       const kind = ready ? 'start' : 'resume';
       if (maxJobs() && !localRecovery()) confirmJob(kind);
@@ -1467,7 +1683,9 @@ function confirmJob(kind) {
     toast('请先核对原任务号，避免重复创建。');
     return;
   }
-  const submitted = Object.values(job.tasks || {}).filter((j) => j.id || j.state === 'creating').length;
+  const submitted = Object.values(job.tasks || {}).filter(
+    (j) => j.id || ['creating', 'received', 'completed', 'invalid'].includes(j.state),
+  ).length;
   sheet(
     '确认上传和计费',
     '<p><b>' +
@@ -1482,7 +1700,11 @@ function confirmJob(kind) {
       '<p>这张立绘的处理副本会发送给 ' +
       engines[engine] +
       '。' +
-      (engine === 'zzai' ? '服务将为图像创建临时链接。' : '') +
+      (engine === 'zzai'
+        ? '服务将为图像创建临时链接。'
+        : engine === 'gemini'
+          ? '使用 Google 官方 API，费用由 API 项目承担。一次分层生成可能包含多张收费图片。'
+          : '') +
       '请确认你有权使用并上传这张图。</p>' +
       '<div class="block"><p>本项目最多 <b>' +
       maxJobs() +
@@ -1511,6 +1733,7 @@ function setHeader() {
       : states[job?.status] || '制作中';
   $('saved').lastElementChild.textContent = sample() ? '只读示例' : job ? '本机保存' : '本机运行';
   $('export').disabled = !edited();
+  $('openStage').disabled = !scene;
   document.title = (job?.title ? job.title + ' · ' : '') + '风笺 Atelier';
 }
 async function openJob(id, fresh) {
@@ -1530,13 +1753,16 @@ async function openJob(id, fresh) {
     sourceObject = imageRef;
     $('source').src = imageRef;
     job = j;
+    flowChoices = new Map(Object.entries(j.flow || {}).map(([role, id]) => [id, role]));
     draftTitle = j.title;
     history.replaceState(null, '', '#' + id);
     if (painter) painter.destroy();
     painter = scene = null;
     thumbCache.clear();
     expressions.clear();
-    engine = j.engine || (state.managed ? (state.workbench ? 'workbench' : 'local') : 'rh');
+    engine =
+      j.engine ||
+      (j.flowFiles?.length ? 'flow' : state.managed ? (state.workbench ? 'workbench' : 'local') : 'rh');
     tier = j.tier;
     resolution = j.resolution;
     manual = { ...j.manual };
@@ -1577,6 +1803,7 @@ async function openJob(id, fresh) {
       b.disabled = b.dataset.tool === 'mesh' && !scene;
     });
     $('compare').disabled = !scene;
+    $('openStage').disabled = !scene;
     show('timeline', !!scene);
     show('stageFoot', !scene);
     if (scene) {
@@ -1613,6 +1840,8 @@ async function submit(kind) {
   try {
     const paid = !localRecovery() && maxJobs() && ['start', 'resume'].includes(kind);
     const data = { engine, tier, resolution, manual, adjust: tune, title: $('title')?.value || j.title };
+    if (engine === 'flow' && ['start', 'resume'].includes(kind) && !localRecovery())
+      data.roles = flowRoles();
     if (paid) {
       data.allow = maxJobs();
       if (direct(engine)) data.secret = $('secret')?.value.trim() || '';
@@ -1722,7 +1951,8 @@ async function projectsDialog() {
   try {
     state = await request('/api/state');
     const projects = state.projects.slice();
-    if (state.example) projects.unshift({ id: 'example', title: '凛', status: 'done', engine: 'example' });
+    if (state.example)
+      projects.unshift({ id: 'example', title: '花铃', status: 'done', engine: 'example' });
     const entries = projects.map((j, i) => {
       const detail =
         j.id === 'example'
@@ -1940,8 +2170,8 @@ function helpDialog() {
     '快速开始',
     '<ol><li><b>选一张图。</b>推荐单人、正脸、睁眼、闭嘴、发梢清晰的透明 PNG。也支持浅色纯底、JPEG 与 WebP，最大 30 MB。</li>' +
       '<li><b>导入立绘。</b>先在本机检查。需要时点击定位，拖动眼睛、嘴心与下巴。先用本地草稿可免费试装。</li>' +
-      '<li><b>选择通道。</b>用自己的 RunningHub 或 ZZAI 密钥，在明确确认后才上传计费。两种服务的任务数和画面可能不同。</li>' +
-      '<li><b>试镜与导出。</b>检查闭眼、开口、转头和发丝。到制模设置修改幅度后可本地重绑。VTS 包是运行模型，不含 Cubism 可编辑工程。</li></ol>' +
+      '<li><b>选择通道。</b>RunningHub、ZZAI 和 Google Gemini 官方 API 用个人密钥，先确认再上传。使用 Flow 时，按交接包在网页提取图层并导回。</li>' +
+      '<li><b>试镜与导出。</b>点击开播试镜，试听台词或导入本机录音。检查闭眼、开口、转头和发丝。到制模设置修改幅度后可本地重绑。VTS 包是运行模型，不含 Cubism 可编辑工程。</li></ol>' +
       '<h3>画布操作</h3><p class="note">滚轮缩放，拖动平移。点部件查看独立网格。双击滑杆或方向板释放控制。<br><kbd>空格</kbd> 播放　<kbd>B</kbd> 原画　<kbd>M</kbd> 网格　<kbd>K</kbd> 定位<br><kbd>0</kbd> 复位　<kbd>F</kbd> 专注　<kbd>Esc</kbd> 返回</p>' +
       '<p class="note">网页预览读取制模网格和动作轨道。发丝惯性为近似预览，摄像头和麦克风在 VTube Studio 中启用。</p>' +
       '<div class="row"><span class="note">风笺 Atelier ' +
@@ -2028,6 +2258,7 @@ all('[data-fit]').forEach((b) => (b.onclick = () => setFit(b.dataset.fit)));
 addEventListener('keydown', (e) => {
   if (
     $('sheet').open ||
+    $('audition').open ||
     e.ctrlKey ||
     e.metaKey ||
     e.altKey ||
@@ -2064,7 +2295,10 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('dragover', (e) => {
   e.preventDefault();
-  if (!$('sheet').open && e.dataTransfer.types.includes('Files')) show('drop', true);
+  if (!$('audition').open && !$('sheet').open && e.dataTransfer.types.includes('Files')) {
+    $('drop').textContent = $('flowPick') ? '松开鼠标，导入 Flow 图层' : '松开鼠标，导入这张立绘';
+    show('drop', true);
+  }
 });
 addEventListener('dragleave', (e) => {
   if (!e.relatedTarget) show('drop', false);
@@ -2072,12 +2306,13 @@ addEventListener('dragleave', (e) => {
 addEventListener('drop', (e) => {
   e.preventDefault();
   show('drop', false);
-  if ($('sheet').open) return;
+  if ($('audition').open || $('sheet').open) return;
+  if ($('flowPick')) return flowImport([...e.dataTransfer.files]);
   if (e.dataTransfer.files.length !== 1) return toast('每次请导入一张立绘。');
   importFile(e.dataTransfer.files[0]);
 });
 addEventListener('paste', (e) => {
-  if (e.target.matches('input,textarea') || $('sheet').open) return;
+  if ($('audition').open || e.target.matches('input,textarea') || $('sheet').open) return;
   const pic = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
   if (pic) importFile(pic);
 });
@@ -2107,14 +2342,16 @@ async function start() {
   requestAnimationFrame(frame);
   try {
     state = await request('/api/state');
-    const suggested = location.hash.slice(1);
+    const [suggested, room] = location.hash.slice(1).split('/');
     const first = state.projects.some((j) => j.id === suggested)
       ? suggested
       : state.example
         ? 'example'
         : state.projects[0]?.id;
-    if (first) await openJob(first);
-    else {
+    if (first) {
+      await openJob(first);
+      if (scene && room === 'live' && first === suggested) setTimeout(() => $('openStage').click(), 0);
+    } else {
       show('timeline', false);
       show('splash', true);
       setHeader();

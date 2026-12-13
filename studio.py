@@ -55,6 +55,9 @@ def main():
     serve = cmd.add_parser("serve")
     serve.add_argument("--port", type=int, default=8768)
     serve.add_argument("--no-open", action="store_true")
+    kit = cmd.add_parser("flow-kit", help="导出 Google Flow 工作图和分层说明")
+    kit.add_argument("image", type=Path)
+    kit.add_argument("--out", type=Path, required=True, help="目标 ZIP 路径")
     cmd.add_parser("doctor")
     cmd.add_parser("list")
     copy = cmd.add_parser("install", help="明确安装到 Windows Steam VTS 的新模型文件夹")
@@ -66,12 +69,17 @@ def main():
         p = cmd.add_parser(name)
         if name == "build":
             p.add_argument("image", type=Path)
-            p.add_argument("--engine", choices=("local", "workbench", "rh", "zzai"), default="local")
+            p.add_argument(
+                "--engine",
+                choices=("local", "workbench", "rh", "zzai", "gemini", "flow"),
+                default="local",
+            )
             p.add_argument("--tier", choices=("base", "fine"), default="fine")
             p.add_argument("--resolution", choices=("1K", "2K"), default="1K")
         else:
             p.add_argument("id")
         if name in ("build", "resume"):
+            p.add_argument("--layers", type=Path, help="仅 Flow，含全画布 PNG 的文件夹或 ZIP")
             p.add_argument("--allow", type=int, help="本项目同意提交的任务数上限")
         if name == "resume":
             p.add_argument("--task-id", help="只用于接回不确定的直连任务")
@@ -115,6 +123,16 @@ def main():
             raise NeedReview("项目还没有可安装的版本。")
         path = install(manager.path(args.id) / ("v" + str(j["generation"])), args.profile)
         return result(dict(installed=str(path), profile=args.profile))
+    if args.action == "flow-kit":
+        from atelier.flow import kit
+
+        if args.out.suffix.lower() != ".zip" or args.out.exists():
+            raise NeedReview("请选择新的 .zip 输出路径。")
+        data = kit(args.image)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with args.out.open("xb") as f:
+            f.write(data)
+        return result(dict(zip=str(args.out.resolve())))
     if args.action == "inspect":
         a = rgba(args.image)
         _, _, marks, meta = analyze(a)
@@ -141,21 +159,49 @@ def main():
         service = doc.get("engine")
         cap = doc.get("cap", 0)
     local_retry = doc and doc.get("operation") in ("rebuild", "salvage")
-    if args.action in ("build", "resume") and service != "local" and not local_retry:
+    if args.action in ("build", "resume") and service not in ("local", "flow") and not local_retry:
         if not cap or args.allow != cap:
             raise NeedReview(
                 f"云端任务会上传立绘并计费。若已决定使用这个规格，请指定 --allow {cap}。"
             )
         vals["allow"] = cap
-        if service in ("zzai", "rh"):
-            env = "ZZAI_API_KEY" if service == "zzai" else "RH_API_KEY"
+        if service in ("zzai", "rh", "gemini"):
+            env = {"zzai": "ZZAI_API_KEY", "rh": "RH_API_KEY", "gemini": "GEMINI_API_KEY"}[service]
             secret = os.getenv(env, "")
             if not secret and sys.stdin.isatty():
                 secret = getpass.getpass("API Key（不会保存） ")
             if not secret:
                 raise NeedReview(f"请通过本机环境变量 {env} 配置密钥。")
+    layers = getattr(args, "layers", None)
+    if layers and service != "flow":
+        raise NeedReview("--layers 仅适用于 Flow 导入。")
     if args.action == "build":
+        if service == "flow" and not layers:
+            raise NeedReview("请用 --layers 提供 Flow 的 PNG 文件夹或 ZIP。")
         doc = manager.create(args.image, args.name or args.image.stem)
+    if layers:
+        from atelier import flow
+
+        files = sorted(layers.glob("*.png")) if layers.is_dir() else [layers]
+        files = [
+            f
+            for f in files
+            if f.stem.lower() not in ("source", "preview", "ground", "composite", "background")
+            or f.suffix.lower() == ".zip"
+        ]
+        if (
+            not files
+            or len(files) > flow.MAX_FILES
+            or any(
+                not f.is_file() or f.is_symlink() or f.stat().st_size > flow.MAX_IMPORT for f in files
+            )
+        ):
+            raise NeedReview("请提供全画布 PNG 文件夹或 ZIP，最多 16 张。")
+        if args.action == "resume":
+            flow.stage(manager, doc["id"], b"", reset=True)
+        for f in files:
+            doc = flow.stage(manager, doc["id"], f.read_bytes(), f.name)
+        vals["roles"] = flow.select(doc)
     if args.action == "resume" and args.task_id:
         vals["task"] = args.task_id
     if args.action != "export":

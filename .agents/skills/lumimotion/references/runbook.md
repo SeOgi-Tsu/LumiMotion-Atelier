@@ -18,15 +18,29 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿
 | RunningHub 会员积分 | `--engine rh` | 4 | 8 |
 | 已连接的工作台 | `--engine workbench` | 4 | 8 |
 | ZZAI | `--engine zzai` | 2 | 4 |
+| Google Gemini 官方 API | `--engine gemini` | 2 | 4 |
+| Google Flow 手动导回 | `--engine flow --layers 路径` | 本机无请求 | 网页点数另计 |
 
-数字表示整个项目最多创建的付费生成任务数。服务商决定实际费用。请求总金额有硬上限且无法确认足够时，先留在本地。精拆模式增加闭眼和说话口型。RH 先取分区，随后逐项补画。ZZAI 先取分区，再用 NB3 分层接口一次返回多层。ZZAI 只做过协议模拟测试。接受 1K 或 2K，未指定时优先 1K。下列两条为不同的付费方案，只执行已授权的一条。
+数字表示整个项目最多创建的付费生成任务数。服务商决定实际费用。请求总金额有硬上限且无法确认足够时，先留在本地。精拆模式增加闭眼和说话口型。RH 先取分区，随后逐项补画。ZZAI、Gemini API 先取分区，再用 NB3 分层接口一次返回多层。一次多层请求可能有多张计费图片。RH 工作台已用实际项目测试，RH 直连、ZZAI 和 Google API 只做过协议模拟测试。接受 1K 或 2K，未指定时优先 1K。下列三条为不同的付费方案，只执行已授权的一条。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine rh --tier fine --resolution 1K --allow 8 --out "D:\交付\星-RH"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine zzai --tier base --resolution 1K --allow 2 --out "D:\交付\星-ZZAI"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine gemini --tier fine --resolution 2K --allow 4 --out "D:\交付\星-官方"
 ```
 
-当 `doctor.managed` 为真，`rh` 自动走本机工作台。工作台离线时先恢复它。独立版从本机已有的 `RH_API_KEY` 或 `ZZAI_API_KEY` 获取密钥，也可使用用户自己操作的交互终端。不要自行检索电脑上的凭据。不要将密钥作为命令行参数、项目参数或日志输出。ZZAI 使用临时公网图片链接。上传副本会重新编码。
+当 `doctor.managed` 为真，`rh` 自动走本机工作台。工作台离线时先恢复它。独立版从本机已有的 `RH_API_KEY`、`ZZAI_API_KEY` 或 `GEMINI_API_KEY` 获取密钥，也可使用用户自己操作的交互终端。不要自行检索电脑上的凭据。不要将密钥作为命令行参数、项目参数或日志输出。ZZAI 使用临时公网图片链接。上传副本会重新编码。
+
+## Flow 网页的本地交接
+
+导出工作包和导入返回层是两个阶段。风笺不会操作登录态、读取 Cookie 或在 Flow 网页自动付费。不要向观众提供他人的项目链接。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner flow-kit "D:\画稿\星.png" --out "D:\交接\星-Flow.zip"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine flow --layers "D:\交接\图层.zip" --out "D:\交付\星-Flow"
+```
+
+把工作包里的 `source.png` 交给用户在自己的 Flow 项目中用 Image Extract 操作。有现成 PNG 时直接导回。命名建议为 `body.png`、`face.png`、`back.png`、`fringe.png`、`eyes.png`、`closed.png`、`mouth.png`、`map.png`。顺序不明时在工作室按缩略图指定部件。无分区图时至少提供身体、素面及前发或后发，保留源画布和透明通道。补画缺失的层和手指、耳朵、尾巴的独立控制不能保证。可以用 `resume ID --layers 路径` 重新导入未完成项目的完整图层组。
 
 ## 恢复、导出和安装
 
@@ -40,7 +54,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner export $Id --out
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner install $Id --profile mic
 ```
 
-各命令独立使用。`resume` 沿用首次的任务数上限，不会增加额度。直连提交状态不明时先向服务商核实，仅可用 `--task-id 原任务号` 接回对应请求。工作台任务在工作台核实。暂停不能撤销服务商已经接收的任务。安装选择 `mic` 或 `camera`，只支持本机 Windows Steam 版。安装前需用户明确选择安装，已存在的模型目录会保留。
+各命令独立使用。`resume` 沿用首次的任务数上限，不会增加额度。RH、ZZAI 直连提交状态不明时先向服务商核实，仅可用 `--task-id 原任务号` 接回对应请求。工作台任务在工作台核实。Gemini API 请求无完整回执时核对后台用量，禁止用其他服务的任务号接回。分层回执已保存时继续原任务会优先读取缓存。暂停不能撤销服务商已经接收的任务。安装选择 `mic` 或 `camera`，只支持本机 Windows Steam 版。安装前需用户明确选择安装，已存在的模型目录会保留。
 
 ## 定位与幅度
 

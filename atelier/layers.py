@@ -17,6 +17,9 @@ from .vision import (
     BODY,
     BROW,
     EYE,
+    EAR,
+    HAND,
+    TAIL,
     FACE,
     FRONT,
     LIP,
@@ -413,8 +416,20 @@ def cut(stack):
     pin = keep(pin, max(6, int(d * d * 0.0012)))
     front |= (l == PIN) & ~pin
     back = (l == BACK) & ~face
+    # Ear tips are behind the crown. Keep a stud that touches an isolated
+    # ear on its parent, separate from the larger pendants at the temples.
+    ear = keep((l == EAR) & (Y < M.ey - 0.34 * d) & (abs(u) < 2.6), max(24, int(0.058 * d * d)), 2)
+    if ear.any():
+        pins, idx = parts(pin, max(2, int(0.001 * d * d)))
+        touched = grow(ear, 0.035 * d)
+        for index, (_, _, _, _, area), _ in pins:
+            if area < 0.072 * d * d and (touched & (idx == index)).any():
+                piece = idx == index
+                ear |= piece
+                pin &= ~piece
+    tail = keep((l == TAIL) & (Y > M.jaw) & ~face, max(40, int(0.113 * d * d)), 4)
     hair = back | front
-    body = s.solid & ~(face | pin | hair)
+    body = s.solid & ~(face | pin | hair | ear | tail)
     bp = s.check_plate("body", body & (Y > M.shoulder), 0.68)
     fp = s.check_plate("fringe", front, 0.34)
     if fp is not None:
@@ -438,7 +453,7 @@ def cut(stack):
         front &= ~back
     # Correct speckles instead of issuing tiny meshes.
     layerid = np.zeros_like(l)
-    for k, mask in [(1, back), (2, front), (3, pin), (4, face), (5, body)]:
+    for k, mask in [(1, back), (2, front), (3, pin), (4, face), (5, body), (6, ear), (7, tail)]:
         layerid[keep(mask & s.solid, max(3, int(0.00042 * d * d)))] = k
     valid = layerid != 0
     if not valid.any():
@@ -446,20 +461,61 @@ def cut(stack):
     lost = s.solid & ~valid
     if lost.any():
         layerid[lost] = closest_colors(layerid, valid)[lost]
-    back, front, pin, face, body = [layerid == k for k in range(1, 6)]
+    back, front, pin, face, body, ear, tail = [layerid == k for k in range(1, 8)]
     if face.sum() < d * d * 0.18:
         raise NeedReview("眼睛附近没有足够的脸部像素。请检查定位。")
-    arms = keep((l == ARM) & body, max(15, int(0.02 * d * d)))
+    arms = keep(((l == ARM) | (l == HAND)) & body, max(15, int(0.02 * d * d)))
     from .hands import find_palms
 
     palms = find_palms(s, arms) if "map" in s.extra else {}
     s.report["hands"] = {side: p.record() for side, p in palms.items()}
     palm_layers = []
     torso = body & ~arms
+    if tail.any():
+        # A narrow underlap follows the contact edge with the clothes. The
+        # root is pinned there, while the fluffy tip can travel much farther.
+        tail_rgb, tail_a, _ = s.paint(tail, body | back, None, round(0.143 * d))
+        # A nearest pixel at the mask edge can be a cuff outline. Propagate
+        # the interior coat instead, including under the moving cuff.
+        core_tail = tail & ~grow(body, 0.069 * d) & s.interior
+        seam = (tail_a > 0) & grow(body, 0.018 * d) & grow(core_tail, 0.257 * d)
+        if core_tail.any() and seam.any():
+            tail_rgb = nice_fill(s.rgb, core_tail, seam, 0.31 * d)
+        tail_a[(l == HAND) & ~tail] = 0
+        yy, xx = np.where(tail)
+        sign = 1 if np.median(xx) >= M.center else -1
+        ax, ay, aw, ah = box(tail)
+        root_candidates = tail & grow(body, 0.064 * d)
+        ry, rx = np.where(root_candidates)
+        if len(ry) > 8:
+            # Use the seam nearest hip height, avoiding an upturned tip.
+            hip = M.waist + 0.78 * d
+            band = abs(ry - hip) < np.min(abs(ry - hip)) + 0.38 * d
+            pivot = [int(np.median(rx[band])), int(np.median(ry[band]))]
+        else:
+            pivot = [int(ax if sign == 1 else ax + aw), int(np.clip(M.waist + 0.78 * d, ay, ay + ah))]
+        s.image(
+            "Tail",
+            "尾巴 · 尾根与尾尖",
+            "tail",
+            tail_rgb,
+            tail_a,
+            "R" if sign < 0 else "L",
+            pivot=pivot,
+            up=bool(pivot[1] > ay + 0.49 * ah),
+        )
+    if ear.any():
+        for side, title, half in [("R", "左", X < M.center), ("L", "右", X >= M.center)]:
+            patch = ear & half
+            if patch.sum() >= 8:
+                rgb, a, _ = s.paint(patch, front | back | pin, None, round(0.045 * d))
+                s.image("Ear" + side, title + "侧 · 兽耳", "ear", rgb, a, side)
     # A flat source can still be previewed. In that case the visible, uncut
     # base below the head carries the breathing warp.
     if back.any():
-        br, ba, used = s.paint(back, ~back, rear, round(0.103 * d), 0 if rear is not None else 2 * d)
+        br, ba, used = s.paint(
+            back, ~(back | ear | tail), rear, round(0.103 * d), 0 if rear is not None else 2 * d
+        )
         if rear is not None:
             ba[(Y < M.ey - 1.18 * d) & ~back] = 0
         if rear is not None:
@@ -487,12 +543,26 @@ def cut(stack):
         if rear is not None:
             for p in palms.values():
                 if p.raised:
-                    # Registered hair behind fingers has to be clean even in
-                    # holes where no foreground colour was visible originally.
-                    under = grow(p.area, max(4, 0.24 * d))
-                    band = soft(under, max(1, 0.04 * d))
+                    # A hallucinated long lock must not sprout from an isolated
+                    # wrist. Only reconnect hair when it approaches the palm.
+                    under = grow(p.area, max(4, 0.332 * d))
+                    if not (under & back).any():
+                        ba[under & ~back] = 0
+                        continue
+                    under &= grow(back, 0.16 * d)
+                    band = soft(under, max(1, 0.023 * d))
                     br = blend(br, rear[..., :3], band)
-                    ba = u8(ba * (1 - band) + rear[..., 3] * band)
+                    ba = u8(ba * (1 - band) + np.minimum(s.alpha, rear[..., 3]) * band)
+            lost = pin & (Y > M.ey + 0.16 * d) & ~grow(back, 0.052 * d)
+            ba[lost] = 0
+            # An occluded extension must end beneath another part.
+            # Limit the painted extension to the trusted boundary of visible
+            # locks. A full generated hair plate can invent a different cut
+            # behind an opaque torso, then peek over it when the head tilts.
+            far = cv.distanceTransform((~back).astype("uint8"), cv.DIST_L2, 3)
+            lower = (arms | torso) & (Y > M.jaw - 0.045 * d) & ~back
+            ba[lower] = u8(ba[lower] * smooth_weight(far[lower] - 0.079 * d, 0.153 * d))
+            ba[(l == HAND) & (far > 0.06 * d)] = 0
         s.image(
             "Back",
             "后发 · 补全内层",
@@ -511,7 +581,7 @@ def cut(stack):
         if bp is not None:
             # Trace the supplied completion through hair-covered shoulders and
             # the neck. Remove any original chin contour baked into the collar.
-            legit = (bp[..., 3] > 38) & s.solid
+            legit = (bp[..., 3] > 38) & s.solid & ~ear & ~tail
             if arms.any():
                 neararm = ~arms | grow(torso, max(3, d * 0.118))
                 legit &= neararm
@@ -542,12 +612,34 @@ def cut(stack):
                 if np.count_nonzero(ok) > 0.19 * d:
                     xs = np.arange(xlo, xhi)[ok]
                     rows = np.minimum(yhi - 1, yy0[ok] + max(1, int(0.031 * d)))
+                    # Some completions follow the chin instead of drawing
+                    # past it. Detect the inverted V at the first opaque row.
+                    mid = abs(xs - M.center) < 0.08 * d
+                    out = (abs(xs - M.center) > 0.22 * d) & (abs(xs - M.center) < 0.36 * d)
+                    chin = bool(
+                        mid.any()
+                        and out.any()
+                        and np.median(yy0[ok][mid]) - np.median(yy0[ok][out]) > 0.051 * d
+                    )
+                    if chin:
+                        rows = np.minimum(H - 1, yy0[ok] + max(2, round(0.068 * d)))
                     for xx0, lo, sy in zip(xs, yy0[ok], rows):
                         if ba[sy, xx0] < 95:
                             continue
                         up = max(ylo, round(lo - 0.37 * d))
-                        ba[up : lo + 1, xx0] = max(int(ba[sy, xx0]), 205)
-                        br[up : lo + 1, xx0] = br[sy, xx0]
+                        end = lo + 1
+                        if chin and abs(xx0 - M.center) < 0.316 * d:
+                            # Extend from shaded neck skin below the old outline.
+                            # Keep the collar and both vertical contour lines.
+                            pixels = br[lo : sy + 1, xx0]
+                            ok_skin = (pixels[:, 0].astype(int) > pixels[:, 1].astype(int) + 6) & (
+                                pixels[:, 0] > 120
+                            )
+                            if ok_skin.any():
+                                sy = lo + int(np.flatnonzero(ok_skin)[-1])
+                                end = sy + 1
+                        ba[up:end, xx0] = max(int(ba[sy, xx0]), 205)
+                        br[up:end, xx0] = br[sy, xx0]
         if palms:
             # A cloud body plate may include the hand. Never leave a second
             # set of fingers in the negative space behind the moving hand.
@@ -597,6 +689,7 @@ def cut(stack):
         if bp is not None:
             ba[~arm] = 0
             within = grow(arm, round(0.04 * d)) & (bp[..., 3] > 96) & (Y > M.ey + 0.7 * d)
+            within &= ~tail
             ba[within] = np.maximum(ba[within], np.minimum(bp[..., 3][within], s.alpha[within]))
             w = soft(grow(arm, -round(0.017 * d)), 0.82) * (~grow(front | back, round(0.097 * d)))
             br = blend(bp[..., :3], s.rgb, np.where(bp[..., 3] > 40, w, 1))
@@ -610,7 +703,10 @@ def cut(stack):
             ha = np.where(shadow & arm, s.alpha, 0).astype("uint8")
             ha[~grow(p.area, 2)] = 0
             hr = s.rgb
-            if p.raised and bp is not None:
+            # With a separate hand matte the source already has full edge
+            # definition. Resampling a new hand would change its proportions.
+            native_hand = np.count_nonzero(p.area & (l == HAND)) > 0.83 * p.area.sum()
+            if p.raised and bp is not None and not native_hand:
                 # The painted arm plate often resolves fine fingertip edges
                 # overlooked by a flat colour index, especially against hair.
                 region = shadow & (bp[..., 3] > 2)
@@ -625,8 +721,21 @@ def cut(stack):
                         hr = blend(bp[..., :3], s.rgb, soft(safe, 0.72) * 0.82)
             palm_layers.append((side, text, p, hr, ha))
             affected = grow(p.area | (ha > 0), max(2, round(0.061 * d)))
-            ba[affected & (delta > 1)] = 0
-            if p.raised and bp is not None:
+            if native_hand and not p.raised:
+                sleeve = arm & (l == ARM)
+                clear = (delta > 1) & (p.area | (ha > 0))
+                ba[clear] = 0
+                contact = clear & grow(sleeve, max(3, 0.053 * d)) & s.interior
+                if contact.any():
+                    br = nice_fill(br, sleeve, contact, 0.094 * d)
+                    ba[contact] = 255
+            else:
+                ba[affected & (delta > 1)] = 0
+            if p.raised and native_hand:
+                wrist_patch = (delta <= 1) & (delta > -0.27 * d) & grow(p.area, 0.29 * d) & arm
+                br[wrist_patch] = s.rgb[wrist_patch]
+                ba[wrist_patch] = s.alpha[wrist_patch]
+            elif p.raised and bp is not None:
                 wrist_patch = (delta <= 1) & (delta > -0.16 * d) & grow(p.area, 0.127 * d)
                 br[wrist_patch] = bp[wrist_patch, :3]
                 ba[wrist_patch] = bp[wrist_patch, 3]
@@ -696,6 +805,9 @@ def cut(stack):
         if browmask.sum() > 0.3 * e.w * e.h:
             browmask = np.zeros_like(face)
         if browmask.any():
+            # Keep skin wedges from riding the eyebrow through the fringe.
+            grey = cv.cvtColor(s.rgb, cv.COLOR_RGB2GRAY)
+            browmask &= (grey < 195) | (l == BROW)
             brows.append((side, browmask))
         isolated = feature_crop(s.extra.get("eyes"), e, side, round(M.center))
         ink = s.rgb
@@ -792,6 +904,20 @@ def cut(stack):
         sigma = max(0.8, d * 0.012)
         weight = np.minimum(1, soft(changes[sl], sigma) * 1.33)
     fr[sl] = blend(target, fixed, weight)
+    # Preserve tiny original cheek details outside the eyelid corridor.
+    # A clean-face plate often erases moles, sequins and a single freckle.
+    if face_plate is not None:
+        marks = (cv.cvtColor(s.rgb, cv.COLOR_RGB2GRAY) < 131) & face & (fa > 178)
+        rows, ids = parts(marks, max(2, int(0.00012 * d * d)))
+        for i, (x0, y0, ww, hh, n), (cx, cy) in rows:
+            if not (0.12 * d < cy - M.ey < 0.57 * d and 0.28 * d < abs(cx - M.center) < 0.915 * d):
+                continue
+            if max(ww, hh) > 0.077 * d or n < 0.32 * ww * hh or not 0.46 < ww / hh < 2.03:
+                continue
+            mark = grow(ids == i, max(1, 0.007 * d))
+            if (mark & (front | pin | (l == EYE))).any():
+                continue
+            fr[mark] = s.rgb[mark]
     s.image(
         "Face",
         "面部 · 素面与补绘",
@@ -878,13 +1004,20 @@ def cut(stack):
             reliable = hairAlpha > 72
             supplement = (fp[..., 3] > 93) & (Y > M.ey + 0.285 * d) & s.solid & ~pin
             underside = supplement & (~reliable)
-            match = (abs(u) > 0.63) & (~body | grow(front, max(2, d * 0.038)))
+            match = (abs(u) > 0.63) & ~tail & ~ear & (~body | grow(front, max(2, d * 0.038)))
             use = underside & match
             hairRGB[use] = fp[use, :3]
             hairAlpha[use] = fp[use, 3]
-        separate = (Y > M.ey - 0.045 * d) & (abs(u) > 0.58)
+        hairAlpha[pin & (Y > M.ey + 0.09 * d) & ~grow(front, 0.047 * d)] = 0
+        if fp is not None:
+            # A translucent eyebrow crossing a bang is frequently classified
+            # as a hole. Fill it from the independent fringe plate.
+            crossing = grow(l == BROW, 1) & (fp[..., 3] > 152) & grow(front, 0.052 * d) & ~pin
+            hairRGB[crossing] = fp[crossing, :3]
+            hairAlpha[crossing] = fp[crossing, 3]
+        separate = ((Y > M.ey - 0.045 * d) & (abs(u) > 0.58)) | (Y > M.ey + 0.48 * d)
         # A small overlapping strip where the upper lock meets the crown.
-        overlap = (Y <= M.ey + 0.052 * d) | (abs(u) < 0.638)
+        overlap = (Y <= M.ey + 0.052 * d) | ((abs(u) < 0.638) & (Y < M.ey + 0.58 * d))
         sides = separate & (hairAlpha > 0)
         top = keep(((~separate) | overlap) & (hairAlpha > 0), max(7, int(0.004 * d * d)), 2)
         sides |= (hairAlpha > 0) & ~top

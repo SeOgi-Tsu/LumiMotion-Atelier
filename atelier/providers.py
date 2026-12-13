@@ -53,11 +53,11 @@ class Declined(CloudError):
 
 
 def limit(provider, tier):
-    if provider == "local":
+    if provider in ("local", "flow"):
         return 0
     if tier not in TIERS:
         raise CloudError("未知的制作规格。")
-    if provider == "zzai":
+    if provider in ("zzai", "gemini"):
         return 2 if tier == "base" else 4
     if provider in ("rh", "workbench"):
         return len(TIERS[tier])

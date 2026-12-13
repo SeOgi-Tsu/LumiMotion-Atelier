@@ -1,7 +1,7 @@
 """Character-specific registration, facial landmarks and visibility masks.
 
-Input convention: unassociated RGBA, full source-canvas coordinates. No detector
-weights or external downloads. Local analysis is a conservative fallback for
+Input convention: unassociated RGBA, full source-canvas coordinates. A small bundled MIT cascade refines frontal faces locally.
+There are no runtime model downloads. Local analysis is a conservative fallback for
 frontal, single-subject illustrations. Semantic maps take priority when present.
 """
 
@@ -18,9 +18,10 @@ import numpy as np
 from PIL import Image, ImageOps
 
 cv.setNumThreads(2)
+cv.ocl.setUseOpenCL(False)
 MAX_PIXELS = 32_000_000
 MAX_BYTES = 30 * 1024 * 1024
-BG, BACK, FRONT, PIN, FACE, EYE, BROW, LIP, BODY, ARM = range(10)
+BG, BACK, FRONT, PIN, FACE, EYE, BROW, LIP, BODY, ARM, HAND, EAR, TAIL = range(13)
 PALETTE = np.array(
     [
         (0, 0, 0),
@@ -33,6 +34,9 @@ PALETTE = np.array(
         (255, 0, 0),
         (255, 255, 255),
         (255, 0, 255),
+        (128, 64, 0),
+        (255, 128, 144),
+        (0, 128, 64),
     ],
     np.uint8,
 )
@@ -43,7 +47,7 @@ class NeedReview(ValueError):
     """The submitted image needs an explicit correction before proceeding."""
 
 
-def rgba(f, limit=2048):
+def rgba(f, limit=2880):
     if isinstance(f, (bytes, bytearray)):
         if len(f) > MAX_BYTES:
             raise NeedReview("图片请控制在 30 MB 以内。")
@@ -62,8 +66,16 @@ def rgba(f, limit=2048):
             im = ImageOps.exif_transpose(im).convert("RGBA")
             if limit and max(im.size) > limit:
                 im.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+            # Keep tall full-length models sharp without unbounded quadratic memory.
+            if limit is not None and im.width * im.height > 4_250_000:
+                r = math.sqrt(4_250_000 / (im.width * im.height))
+                im.thumbnail(
+                    (max(1, int(im.width * r)), max(1, int(im.height * r))), Image.Resampling.LANCZOS
+                )
             a = np.array(im)
-    if (a[..., 3] > 80).sum() < 256:
+    # A full-canvas blink, mouth or tiny glint can contain fewer than
+    # 256 painted pixels. Only the source portrait has a minimum area.
+    if (a[..., 3] > 80).sum() < (8 if limit is None else 256):
         raise NeedReview("画稿几乎完全透明，请检查文件。")
     return a
 
@@ -489,6 +501,11 @@ def landmarks(src, alpha, labels=None, extras=None, manual=None):
             pair = local_marks(src, alpha, False, cool=True)
             confidence = 0.51
         mode = "local"
+        from .portrait import localize
+
+        pair, fitted = localize(src, alpha, pair)
+        if fitted:
+            confidence = 0.76
     if pair is None:
         # Geometric guess for manual preview; publishing code surfaces a warning.
         x, y, a, b = box(alpha > 95)

@@ -1,6 +1,6 @@
 interface:
   display_name: "风笺 · 立绘制模"
-  short_description: "从一张立绘生成可试镜的分层模型与两套 VTube Studio 包"
+  short_description: "从单张立绘或 Flow 图层生成模型，试播自己的录音并导出 VTS 双预设"
   icon_large: "./assets/mark.svg"
   brand_color: "#C6314D"
   default_prompt: "用 $lumimotion 检查这张立绘，先做本地草稿并导出 VTube Studio 包。"

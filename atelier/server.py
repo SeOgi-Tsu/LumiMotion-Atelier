@@ -35,6 +35,9 @@ MIME = {
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+    ".mp3": "audio/mpeg",
     ".woff2": "font/woff2",
     ".zip": "application/zip",
     ".psd": "image/vnd.adobe.photoshop",
@@ -106,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'",
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'",
         )
         for k, v in (headers or {}).items():
             self.send_header(k, v)
@@ -184,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
                     workbench=ready,
                     managed=HAS_WB,
                     example=bool(self.server.samples),
-                    limits={"rh": [4, 8], "zzai": [2, 4]},
+                    limits={"rh": [4, 8], "zzai": [2, 4], "gemini": [2, 4], "flow": [0, 0]},
                 ),
             )
         if not get and path == "/api/import":
@@ -202,6 +205,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if len(parts) >= 3 and parts[:2] == ["api", "job"]:
             key = parts[2]
+            if key != "example" and parts[3:4] == ["flow"]:
+                from . import flow
+
+                folder = m.path(key)
+                if get and parts[4:] == ["kit"]:
+                    m.load(key)
+                    return self.reply(
+                        200,
+                        flow.kit(folder / "portrait.png"),
+                        "application/zip",
+                        {"Content-Disposition": 'attachment; filename="Flow-Handoff.zip"'},
+                    )
+                if get and len(parts) == 5 and re.fullmatch(r"[0-9a-f]{64}", parts[4]):
+                    rows = m.load(key).get("flowFiles", [])
+                    if any(x["id"] == parts[4] for x in rows):
+                        return self.file(folder / "flow" / (parts[4] + "-thumb.png"), folder)
+                if not get and parts[4:] == ["upload"]:
+                    raw = self.content(flow.MAX_IMPORT)
+                    name = unquote(self.headers.get("X-File-Title", ""))[:200]
+                    return self.reply(201, flow.stage(m, key, raw, name))
+                if not get and parts[4:] == ["reset"]:
+                    self.body()
+                    return self.reply(200, flow.stage(m, key, b"", reset=True))
+                return self.reply(404, dict(error="未找到图层。"))
             if not get and parts[3:] == ["install"]:
                 data = self.body()
                 j = self.server.samples if key == "example" else m.load(key)

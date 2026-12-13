@@ -110,10 +110,29 @@ def motions(axes):
             EyeBallY=0.072 * np.cos(q * 3 - 1),
             Breath=breath,
             Wind=wind,
+            Hem=0.73 * sway(0.68) - 0.135 * np.sin(q * 3 + 0.34),
+            TailSway=0.56 * np.sin(q * (2 if secs == 8 else 3) - 0.2) + 0.24 * sway(0.40),
+            TailTip=0.52 * np.sin(q * (2 if secs == 8 else 3) - 0.94) + 0.28 * sway(0.73),
             BrowLY=0.07 * np.sin(q * 4),
             BrowRY=0.069 * np.sin(q * 4),
         )
         for side, sg in [("R", 1), ("L", -1)]:
+            ear = 0.105 * sway(0.22 + 0.054 * sg)
+            for when, amount in [
+                (1.83, 0.62),
+                (5.81, 0.78),
+                (6.16, 0.32),
+                (9.61, 0.47),
+                (14.24, 0.76),
+            ]:
+                delay = 0.058 * sg * np.cos(when * 2.77)
+                v = t - when - delay
+                ear += (
+                    amount
+                    * (np.exp(-((v / 0.093) ** 2)) - 0.29 * np.exp(-(((v - 0.153) / 0.146) ** 2)))
+                    * (0.77 + sg * 0.23 * np.sin(when))
+                )
+            sel["Ear" + side] = ear
             if "ParamWrist" + side not in axes:
                 continue
             raised = "ParamFan" + side in axes
@@ -165,6 +184,9 @@ def motions(axes):
             EyeRSmile=smile,
             Cheek=0.37 * smile,
             MouthForm=0.85 * smile,
+            EarR=0.67 * smile,
+            EarL=-0.21 * smile,
+            TailTip=0.62 * smile,
         ),
         False,
     )
@@ -208,6 +230,10 @@ def motions(axes):
             EyeLOpen=blink(t, 2.09),
             EyeROpen=blink(t, 2.09),
             MouthForm=0.65 * env,
+            EarR=0.49 * env * np.cos(step - 0.57),
+            EarL=0.33 * env * np.cos(step - 0.93),
+            TailSway=0.9 * env * np.sin(step * 0.5),
+            TailTip=0.83 * env * np.sin(step * 0.5 - 0.6),
         )
         full = False
         for side, sg in [("R", 1), ("L", -1)]:

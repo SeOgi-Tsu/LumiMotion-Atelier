@@ -15,6 +15,7 @@ import numpy as np
 
 from .export import output, read, safe_title
 from .layers import separate
+from . import google_nb3
 from .locking import Lease
 from .prompts import NAMES, PROMPTS, TIERS
 from .providers import (
@@ -47,7 +48,7 @@ DEFAULT_HOME = (
     ROOT.parent / "LumiMotion-Projects" if HAS_WB else LOCAL / "LumiMotionAtelier" / "projects"
 )
 ACTIVE = {"wait", "starting", "input", "cloud", "separate", "rig", "export", "verify"}
-VISIBLE = {"local", "rh", "zzai", "workbench"}
+VISIBLE = {"local", "rh", "zzai", "workbench", "gemini", "flow"}
 LIMITS = {"turn": (0.2, 1.15), "flow": (0, 1.42), "breath": (0, 1.35), "open": (0.45, 1.45)}
 
 
@@ -104,6 +105,7 @@ class Manager:
         self.write = threading.RLock()
         self.slot = threading.BoundedSemaphore(1)
         self._client = Direct
+        self._gemini = google_nb3.Gemini
         self.interval = 6.0
 
     def path(self, key):
@@ -173,7 +175,7 @@ class Manager:
 
     def create(self, source, name=""):
         try:
-            a = rgba(source, limit=1920)
+            a = rgba(source)
         except (OSError, SyntaxError):
             raise NeedReview("无法打开图片。请导入完整的 PNG、JPEG 或 WebP 静态立绘。") from None
         if min(a.shape[:2]) < 125:
@@ -274,11 +276,17 @@ class Manager:
                 raise NeedReview("此项目已经完成，需要调整时请重新绑定。")
             elif kind == "salvage" and not (self.path(key) / "plates/map.png").is_file():
                 raise NeedReview("目前还没有可用分区图。可以先用本地草稿。")
-            if kind in ("start", "resume") and job["engine"] != "local":
+            if kind in ("start", "resume") and job["engine"] == "flow":
+                from .flow import select
+
+                job["flow"] = select(job, values.get("roles", job.get("flow")))
+            if kind in ("start", "resume") and job["engine"] not in ("local", "flow"):
                 if values.get("allow") != job["cap"]:
                     raise NeedReview("请确认本次最大付费任务数。")
                 if job["engine"] in ("rh", "zzai"):
                     self._client(job["engine"], secret)
+                elif job["engine"] == "gemini":
+                    self._gemini(secret)
                 elif not self.bridge.available():
                     raise CloudError("请先启动并配置本机 RH 工作台。")
             if kind == "salvage" and job.get("workbench"):
@@ -302,6 +310,8 @@ class Manager:
                         raise NeedReview("定位点超出画布。")
                 job["manual"] = points
             if kind == "resume" and values.get("task"):
+                if job["engine"] not in ("rh", "zzai"):
+                    raise NeedReview("只有 RH 和 ZZAI 直连通道能用任务号接回。")
                 item = next(
                     (
                         v
@@ -402,6 +412,12 @@ class Manager:
                     args = (j, source, ratio, plates, accept, emit, cancelled, stop)
                     if j["engine"] == "workbench":
                         self.from_workbench(*args)
+                    elif j["engine"] == "gemini":
+                        self.from_google(*args, self._gemini(secret))
+                    elif j["engine"] == "flow":
+                        from .flow import assemble
+
+                        assemble(folder, j, src, aligned, rect, accept, emit)
                     else:
                         self.from_direct(*args, self._client(j["engine"], secret))
                 if j["engine"] == "local":
@@ -414,6 +430,10 @@ class Manager:
                         raise NeedReview("缺少分区图，不能把它标作云端模型。")
                 emit("separate", "重建遮挡区域，分离双眼、嘴唇与发束", 0.619)
                 stack = separate(src, extra, j["manual"], strict=bool(extra))
+                if j.get("flowMap") == "inferred":
+                    stack.report["warnings"].append(
+                        "Flow 图层已按透明度和原色估算分区。独立手指、耳朵与尾巴需额外的 map.png。"
+                    )
                 j["warnings"] = stack.report["warnings"]
                 j["landmarks"] = stack.m.as_json()
                 target = int(j["generation"]) + 1
@@ -455,6 +475,84 @@ class Manager:
                     print(Path(frame.filename).name, frame.lineno, frame.name, flush=True)
         finally:
             self.cancel.pop(key, None)
+
+    def from_google(self, j, source, ratio, plates, accept, emit, check, stop, client):
+        # A transport-level timeout must never turn into an automatic paid
+        # retry. The step intent and the local reply are separate checkpoints.
+        import hashlib
+
+        path = source.parent / "gemini"
+        names = google_nb3.STEPS[: j["cap"]]
+        if len(names) != limit("gemini", j["tier"]):
+            raise CloudError("Google 任务数与项目规格不符，已停止。")
+        for n, name in enumerate(names):
+            check()
+            step = state_for(j, name)
+            targets = google_nb3.targets(name)
+            useful = [q for q in targets if q != "ground"]
+            if step["state"] == "completed" and all(
+                (plates / (k + ".png")).is_file() for k in useful
+            ):
+                continue
+            label = google_nb3.LABELS[name]
+            emit(
+                "cloud",
+                f"Google · {label} · 第 {n + 1}/{len(names)} 项",
+                0.061 + 0.50 * n / len(names),
+            )
+            cache = path / name
+            cache.mkdir(exist_ok=True, parents=True)
+            stamp = cache / "receipt.json"
+            if not stamp.exists():
+                if step["state"] not in ("waiting", "rejected"):
+                    raise Uncertain(
+                        "Google 之前的请求没有完整回执。本项目禁止自动重发，请核对 Google 用量或用现有部件合成。"
+                    )
+                check()
+                step.update(state="creating")
+                self.save(j)
+                try:
+                    images, receipt = client.submit(name, source.read_bytes(), ratio, j["resolution"])
+                except Declined:
+                    step.update(state="rejected")
+                    self.save(j)
+                    raise
+                except Uncertain:
+                    raise
+                except CloudError:
+                    step.update(state="invalid")
+                    self.save(j)
+                    raise
+                except Exception:
+                    raise Uncertain("没有收到完整 Google 图片，已保留进度且不会重发。") from None
+                hashes = {}
+                for k in targets:
+                    data = images[k]
+                    (cache / (k + ".png")).write_bytes(data)
+                    hashes[k] = hashlib.sha256(data).hexdigest()
+                atomic(stamp, {"blocks": hashes, "info": receipt})
+            record = read(stamp)
+            step.update(record["info"], state="received")
+            self.save(j)
+            for k in useful:
+                check()
+                file = cache / (k + ".png")
+                if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != record[
+                    "blocks"
+                ].get(k):
+                    raise CloudError("本机保存的 Google 图层不完整，已阻止再次扣费。")
+                if k != "map":
+                    im = rgba(file, limit=None)
+                    if np.mean(im[..., 3] < 64) < 0.018:
+                        raise NeedReview("Google 返回的前景缺少透明通道，后续任务已停。")
+                accept(k, file)
+            step.update(state="completed")
+            self.save(j)
+            emit(
+                "cloud",
+                f"Google · 已完成 {n + 1}/{len(names)} 项",
+                0.072 + 0.50 * (n + 1) / len(names),
+            )
 
     def from_workbench(self, j, source, ratio, plates, accept, emit, check, stop):
         wb = self.bridge

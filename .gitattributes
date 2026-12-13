@@ -14,3 +14,5 @@
 *.zip binary
 *.psd binary
 *.gz binary
+*.mp3 binary
+atelier/assets/lbpcascade_animeface.xml binary

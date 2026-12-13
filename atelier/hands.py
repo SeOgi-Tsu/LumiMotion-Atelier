@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import cv2 as cv
 import numpy as np
 
-from .vision import box, close, grow, parts, skinfield
+from .vision import HAND, box, close, grow, parts, skinfield
 
 
 @dataclass
@@ -78,6 +78,72 @@ def joints(area, d, raised):
     return p, radius, fingers
 
 
+def marked_palm(stack, side, arm):
+    """The hand label often extends to the elbow. Find a neck in the
+    silhouette just beyond the palm, so waving does not rotate the forearm.
+    Measure the digits on the original silhouette at full working resolution."""
+    d, yy = stack.d, stack.y
+    rows, index = parts((stack.labels == HAND) & arm, max(30, int(0.086 * d * d)))
+    for i, (x, y, w, h, n), _ in sorted(rows, key=lambda t: -t[1][-1]):
+        if (
+            not 0.32 * d < w < 2.31 * d
+            or h < 0.44 * d
+            or min(x, y) <= 1
+            or x + w >= stack.w - 1
+            or y + h >= stack.h - 1
+        ):
+            continue
+        raised = y < stack.m.shoulder - 0.19 * d
+        if not raised and y < stack.m.shoulder + 0.25 * d:
+            continue
+        mark = index == i
+        outline = arm & grow(mark, max(2, 0.047 * d))
+        flanks, ids = parts(outline, max(24, int(0.07 * d * d)))
+        if not flanks:
+            continue
+        lead = max(flanks, key=lambda t: np.count_nonzero((ids == t[0]) & mark))
+        contour = ids == lead[0]
+        # Keep the cuff edge on the arm for the downward hand.
+        if not raised:
+            contour &= mark
+        probe = contour & (yy < y + 2.1 * d) if raised else contour & (yy > y + h - 1.98 * d)
+        info = joints(probe, d, raised)
+        if not info:
+            continue
+        (px, py), rad, tips = info
+        if raised:
+            if len(tips) != 5:
+                continue
+            # First narrow cross-section, biased toward the anatomical wrist.
+            strips = []
+            for r in range(round(py + 0.74 * rad), min(stack.h, round(py + 1.64 * rad))):
+                section = np.flatnonzero(contour[r])
+                if section.size < 0.54 * rad or np.ptp(section) > 1.83 * rad:
+                    continue
+                score = np.ptp(section) + 0.34 * abs(r - py - 1.205 * rad)
+                strips.append((score, r))
+            if not strips:
+                continue
+            seam = min(strips)[1]
+        else:
+            seam = max(y + 1, round(py - 1.1 * rad))
+            if not 0.3 * d < y + h - seam < 2.12 * d:
+                continue
+        start = max(0, seam - max(1, round(0.024 * d)))
+        end = min(stack.h, seam + max(1, round(0.024 * d)) + 1)
+        near = np.where(contour[start:end])[1]
+        if len(near) < 4 or not 0.086 * d < np.ptp(near) < 0.92 * d:
+            continue
+        wx = int(np.median(near))
+        if abs(wx - px) > 0.83 * d:
+            continue
+        area = contour & ((yy <= seam) if raised else (yy >= seam))
+        if area.sum() < d * d * 0.133:
+            continue
+        return Palm(side, raised, area, (wx, seam), (px, py), float(rad), tips)
+    return None
+
+
 def find_palms(stack, arms):
     if not arms.any() or stack.d < 37:
         return {}
@@ -89,6 +155,10 @@ def find_palms(stack, arms):
     for side, half in [("R", xx < stack.m.center), ("L", xx >= stack.m.center)]:
         arm = arms & half
         if not arm.any():
+            continue
+        explicit = marked_palm(stack, side, arm)
+        if explicit:
+            out[side] = explicit
             continue
         x0, y0, w0, h0 = box(arm)
         for raised in [True, False]:

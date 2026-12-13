@@ -47,7 +47,7 @@ class NeedReview(ValueError):
     """The submitted image needs an explicit correction before proceeding."""
 
 
-def rgba(f, limit=2880):
+def rgba(f, limit=2880, *, optional=False):
     if isinstance(f, (bytes, bytearray)):
         if len(f) > MAX_BYTES:
             raise NeedReview("图片请控制在 30 MB 以内。")
@@ -75,7 +75,7 @@ def rgba(f, limit=2880):
             a = np.array(im)
     # A full-canvas blink, mouth or tiny glint can contain fewer than
     # 256 painted pixels. Only the source portrait has a minimum area.
-    if (a[..., 3] > 80).sum() < (8 if limit is None else 256):
+    if not optional and (a[..., 3] > 80).sum() < (8 if limit is None else 256):
         raise NeedReview("画稿几乎完全透明，请检查文件。")
     return a
 
@@ -413,6 +413,69 @@ def local_marks(src, alpha, narrow_skin=True, cool=False):
     return pair
 
 
+def refit_lashes(src, alpha, pair):
+    """Re-open the eye search outside the selected skin component.
+
+    Cool makeup, bangs, and chroma subsampling can truncate a warm cheek
+    mask at a different column on each side. Only replace the broad estimate
+    when both upper lashes form coherent strokes at two luminance levels.
+    """
+    if pair is None:
+        return pair
+    l, r = pair
+    d = r.x - l.x
+    if d < 23 or abs(l.y - r.y) > 0.24 * d:
+        return pair
+    h, w = alpha.shape
+    refined = []
+    for eye in pair:
+        x0 = max(0, round(eye.x - 0.49 * d))
+        x1 = min(w, round(eye.x + 0.49 * d))
+        y0 = max(0, round(eye.y - 0.26 * d))
+        y1 = min(h, round(eye.y + 0.267 * d))
+        if x1 <= x0 or y1 <= y0:
+            return pair
+        sl = np.s_[y0:y1, x0:x1]
+        grey = cv.cvtColor(src[sl][..., :3], cv.COLOR_RGB2GRAY)
+        candidates = []
+        for limit in (125, 158):
+            ink = (grey < limit) & (alpha[sl] > 130)
+            rows, _ = parts(ink, max(4, int(0.0046 * d * d)))
+            picks = []
+            for _, (x, y, b, a, n), (cx, cy) in rows:
+                if (
+                    x < 1
+                    or y < 1
+                    or x + b >= x1 - x0
+                    or y + a >= y1 - y0
+                    or not 0.276 * d < b < 0.788 * d
+                    or not 0.068 * d < a < 0.423 * d
+                    or b < 1.19 * a
+                    or abs(x0 + cx - eye.x) > 0.192 * d
+                    or abs(y0 + cy - eye.y) > 0.182 * d
+                ):
+                    continue
+                picks.append((n, x0 + 0.62 * (x + b * 0.5) + 0.38 * cx, y0 + y + 0.53 * a, b, a))
+            if not picks:
+                return pair
+            candidates.append(max(picks))
+        (_, tx, ty, tw, _), (_, x, y, b, a) = candidates
+        if abs(x - tx) > 0.065 * d or abs(y - ty) > 0.071 * d or tw < 0.66 * b:
+            return pair
+        # The eyelash ink centroid is normally just inside the long tail.
+        refined.append(Eye(float(x), float(y), float(b), float(a)))
+    left, right = refined
+    delta = right.x - left.x
+    if (
+        not 0.79 * d < delta < 1.29 * d
+        or min(left.w, right.w) < 0.695 * max(left.w, right.w)
+        or abs(left.y - right.y) > 0.162 * d
+        or abs(left.x + right.x - l.x - r.x) > 0.142 * d
+    ):
+        return pair
+    return tuple(refined)
+
+
 def eye_from_layer(image):
     if image is None:
         return None
@@ -432,7 +495,7 @@ def refine_mouth(rgb, labels, cx, ey, d):
     if not (x2 - x1 > 6 and y2 - y1 > 6):
         raise NeedReview("下半张脸没有完整入画。请换一张嘴部可见的正脸图。")
     lip = (labels[y1:y2, x1:x2] == LIP) if labels is not None else None
-    tx, ty, tw = cx, ey + 0.66 * d, 0.39 * d
+    tx, ty, tw = cx, ey + (0.58 if labels is None else 0.66) * d, 0.39 * d
     if lip is not None and lip.sum() > 0.001 * d * d:
         x, y, a, b = box(keep(lip, 2, 1))
         if a < 0.83 * d and abs(x1 + x + a / 2 - cx) < 0.3 * d:
@@ -445,6 +508,17 @@ def refine_mouth(rgb, labels, cx, ey, d):
     rosy = np.maximum(0, r - g - np.median(r - g) - 7)
     m = np.maximum(0, dark - 0.085 * abs(cv.Sobel(g, cv.CV_32F, 1, 0, ksize=3))) + rosy * 0.46
     m *= np.exp(-0.5 * ((xx - tx) / (0.195 * d)) ** 2 - 0.5 * ((yy - ty) / (0.135 * d)) ** 2)
+    if labels is None:
+        # A V-shaped jaw or a collar is also a strong dark stroke.
+        # At a lip the cheek beside and below it should still be light.
+        sides = abs(xx[0] - cx) > 0.246 * d
+        if np.count_nonzero(sides) > 2:
+            cheek = np.median(g[:, sides], axis=1)
+            blur = cv.GaussianBlur(
+                cheek[:, None].astype("float32"), (1, 0), sigmaX=0, sigmaY=max(1, d * 0.028)
+            ).ravel()
+            target = np.maximum(0, np.percentile(blur, 76) - blur)
+            m *= np.clip(1.0 - target[:, None] / 24.0, 0.05, 1.0)
     profile = cv.GaussianBlur(
         m.mean(1).reshape(-1, 1), (1, 0), sigmaX=0, sigmaY=max(0.45, d * 0.012)
     ).ravel()
@@ -476,6 +550,15 @@ def find_jaw(src, cx, ey, mouth, d, face_plate=None):
     if y2 <= y1 + 3:
         return min(h - 1, target)
     crop = cv.cvtColor(src[y1:y2, x1:x2, :3], cv.COLOR_RGB2GRAY)
+    if face_plate is None and crop.shape[1] >= 4:
+        # Prefer the falling edge of the chin over a wide dark choker.
+        mid = max(1, crop.shape[1] // 8)
+        fall = np.maximum(0, -cv.Sobel(crop[:, mid:-mid], cv.CV_32F, 0, 1, ksize=3))
+        strength = np.percentile(fall, 80, axis=1)
+        delta = np.arange(len(strength)) + y1 - mouth.y
+        score = strength * np.exp(-0.5 * ((delta - 0.342 * d) / (0.105 * d)) ** 2)
+        if score.max() > 77:
+            return float(np.clip(y1 + score.argmax() + d * 0.034 + 0.45, mouth.y + 0.16 * d, y2 - 1))
     a = 255.0 - np.percentile(crop, 20, axis=1)
     q = a * np.exp(-0.5 * ((np.arange(len(a)) + y1 - target) / (0.162 * d)) ** 2)
     return float(np.clip(y1 + q.argmax() + 0.02 * d, mouth.y + 0.16 * d, y2 - 1))
@@ -506,6 +589,7 @@ def landmarks(src, alpha, labels=None, extras=None, manual=None):
         pair, fitted = localize(src, alpha, pair)
         if fitted:
             confidence = 0.76
+        pair = refit_lashes(src, alpha, pair)
     if pair is None:
         # Geometric guess for manual preview; publishing code surfaces a warning.
         x, y, a, b = box(alpha > 95)

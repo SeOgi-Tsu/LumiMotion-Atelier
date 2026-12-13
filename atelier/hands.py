@@ -1,7 +1,7 @@
 """Conservative palm detection on arm mattes.
 
-A well separated upward-facing hand may get five finger controls. A shorter
-visible palm can receive a wrist only. Uncertain or truncated silhouettes
+A well separated upward-facing hand may get five finger controls. A lowered hand
+only receives controls for the digits separated by visible notches. Uncertain or truncated silhouettes
 remain intact, rather than fabricating joints behind the source image.
 """
 
@@ -36,6 +36,51 @@ class Palm:
         )
 
 
+def resting_fingers(area, d, radius):
+    """Find free tips on a lowered hand by measuring the notches between
+    local extrema. Leave covered fingers on the palm. Do not infer five."""
+    x, y, w, h = box(area)
+    crop = area[y : y + h, x : x + w]
+    if w < 0.26 * d or h < 0.62 * d:
+        return []
+    q = max(
+        cv.findContours(crop.astype("uint8"), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE)[0],
+        key=cv.contourArea,
+    ).reshape(-1, 2)
+    if len(q) < 32:
+        return []
+    depth = q[:, 1]
+    peak = depth.copy()
+    step = max(4, round(0.59 * radius))
+    for i in range(1, step + 1):
+        peak = np.maximum(peak, np.maximum(np.roll(depth, i), np.roll(depth, -i)))
+    picks = np.flatnonzero((peak == depth) & (depth > max(0.61 * h, h - 2.46 * radius)))
+    # One broad fingertip can have several adjacent maximum pixels.
+    # Treat a flat run as one tip, never as a cluster of extra digits.
+    runs = np.split(picks, 1 + np.flatnonzero(np.diff(picks) > 1))
+    tips = [
+        int(row[len(row) // 2] if len(row) > 0.42 * radius else row[0]) for row in runs if row.size
+    ]
+    group = []
+    for i in sorted(tips, key=lambda n: -depth[n]):
+        if all(
+            abs(q[i, 0] - q[j, 0]) > 0.241 * radius and np.linalg.norm(q[i] - q[j]) > 0.43 * radius
+            for j in group
+        ):
+            group.append(i)
+    if not 2 <= len(group) <= 5:
+        return []
+    group.sort(key=lambda i: q[i, 0])
+    for i, j in zip(group, group[1:]):
+        # Shortest path around the contour must go up at least a fraction
+        # of a fingertip. A flat sleeve or scalloped trim should fail here.
+        i, j = sorted((i, j))
+        trough = max(depth[i : j + 1].min(), min(depth[: i + 1].min(), depth[j:].min()))
+        if min(depth[i], depth[j]) - trough < 0.26 * radius:
+            return []
+    return [(int(x + q[i, 0]), int(y + q[i, 1])) for i in group]
+
+
 def joints(area, d, raised):
     # The maximum inscribed circle gives a stable palm centre. Look at local
     # maxima in contour arc length, so close-by pixels on one fingertip
@@ -45,7 +90,7 @@ def joints(area, d, raised):
     if not 0.105 * d <= radius <= 0.55 * d:
         return None
     if not raised:
-        return p, radius, []
+        return p, radius, resting_fingers(area, d, radius)
     contour = max(
         cv.findContours(area.astype("uint8"), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE)[0],
         key=cv.contourArea,

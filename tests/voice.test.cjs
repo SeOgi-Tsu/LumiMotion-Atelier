@@ -7,12 +7,13 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const root = join(__dirname, '..');
-const ctx = vm.createContext({});
-for (const script of ['stage.js', 'voice.js']) {
+const ctx = vm.createContext({ atob });
+for (const script of ['stage.js', 'voice.js', 'rig.js', 'opening.js']) {
   vm.runInContext(readFileSync(join(root, 'ui', script), 'utf8'), ctx, { filename: script });
 }
 const voice = ctx.VoiceStage;
-const scene = JSON.parse(gunzipSync(readFileSync(join(root, 'example/v1/preview.json.gz'))));
+const own = process.env.LUMIMOTION_TEST_SCENE;
+const scene = JSON.parse(gunzipSync(readFileSync(own || join(root, 'example/v1/preview.json.gz'))));
 function make(amp, rate = 24000, length = 2.114) {
   const x = Float32Array.from({ length: Math.round(rate * length) }, (_, i) => amp(i / rate));
   return voice.analyse({
@@ -40,7 +41,10 @@ test('motion3 duration and segment counts remain exact on fractional seconds', (
   const motion = voice.motion(scene, tone, 1, true, false);
   const m = motion.Meta;
   assert.equal(m.Fps, 60);
-  assert.equal(m.CurveCount, 8);
+  assert.equal(
+    m.CurveCount,
+    8 + scene.parameters.filter((p) => ['ParamMouthWidth', 'ParamTongue'].includes(p.id)).length,
+  );
   let segments = 0;
   for (const c of motion.Curves) {
     const p = scene.parameters.find((p) => p.id === c.Id);
@@ -61,7 +65,7 @@ test('motion3 duration and segment counts remain exact on fractional seconds', (
   assert.equal(segments, m.TotalSegmentCount);
   assert.equal(segments + m.CurveCount, m.TotalPointCount);
 });
-test('the example has independent ears, tail and all five visible fingertips', () => {
+test('the example has independent ears, tail and all five visible fingertips', { skip: !!own }, () => {
   const ids = new Set(scene.parameters.map((p) => p.id));
   for (const name of [
     'EarR',
@@ -77,8 +81,42 @@ test('the example has independent ears, tail and all five visible fingertips', (
     'DigitR5',
   ])
     assert.ok(ids.has('Param' + name), name);
+});
+test('mouth, gaze and arm tracks remain finite on this rig', () => {
   for (let k = 0; k < 120; k++) {
     const pose = voice.perform(scene, tone, k / 60, 1.5, true, true);
     assert.ok(Object.values(pose).every(Number.isFinite));
   }
+});
+test('the opening uses the actual layer stack and rejoins without changing its resting geometry', () => {
+  const player = new ctx.LumiStage(scene);
+  const source = player.eval({}).map((m) => m.xy.slice());
+  let moved = false;
+  for (const t of [0, 1.7, 2.91, 3.12, 4.36, 5.98, 7.55, 8]) {
+    const cue = ctx.AtelierOpening.compose(scene, 1920, 1080, t);
+    assert.ok(cue.view.scale > 0 && Object.values(cue.view).every(Number.isFinite));
+    const objects = player.eval(cue.values);
+    assert.equal(objects.length, scene.layers.length);
+    cue.project(objects);
+    for (let k = 0; k < objects.length; k++) {
+      const a = objects[k].xy;
+      assert.ok(a.every(Number.isFinite));
+      if (t === 2.91 && Math.abs(source[k][0] - a[0]) > scene.width * 0.1) moved = true;
+      if (t === 0 || t === 8) assert.ok(a.every((v, n) => Math.abs(v - source[k][n]) < 0.01));
+    }
+  }
+  if (scene.layers.some((p) => ['back', 'back_hair'].includes(p.role))) assert.ok(moved);
+});
+test('the opening chime is exactly eight seconds and has headroom', () => {
+  let sound;
+  const buf = ctx.AtelierOpening.score({
+    sampleRate: 24000,
+    createBuffer: (n, s) => {
+      sound = new Float32Array(s);
+      return { getChannelData: () => sound };
+    },
+  });
+  assert.equal(buf.getChannelData().length, 192000);
+  const peak = sound.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+  assert.ok(peak > 0.01 && peak < 0.99);
 });

@@ -235,13 +235,17 @@ class LocalJobs(unittest.TestCase):
         # Measure drift in eye-distance units instead of requiring a fixed
         # pixel location or relying on a project-specific detector.
         original = Image.open(ROOT / "example/portrait.png").convert("RGBA")
-        tiny = original.copy()
-        tiny.thumbnail((464, 685))
-        self.assertTrue(
-            any("脸部占比小" in notice for notice in analyze(np.array(tiny))[3]["warnings"])
-        )
         original.thumbnail((576, 1024))
         _, _, neutral, _ = analyze(np.array(original))
+        # Exercise the low-resolution warning at a measured inter-eye
+        # distance instead of assuming the portrait has a fixed head size.
+        scale = min(1.0, 35.5 / neutral.distance)
+        tiny = original.resize(
+            (round(original.width * scale), round(original.height * scale)), Image.Resampling.LANCZOS
+        )
+        _, _, marks, details = analyze(np.array(tiny))
+        self.assertLess(marks.distance, 41)
+        self.assertTrue(any("脸部占比小" in notice for notice in details["warnings"]))
         paint = np.array(original)
         skin = skinfield(paint)
         paint[skin, 2] = paint[skin, 0] - 4

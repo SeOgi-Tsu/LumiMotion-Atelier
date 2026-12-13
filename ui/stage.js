@@ -35,8 +35,7 @@ function pose(clip, t, expression, values = {}) {
     sample('ParamBodyAngleZ', d) * 0.044 +
     (sample('ParamAngleX', d + 0.13) - sample('ParamAngleX', d)) * 0.023 +
     sample('ParamWind', d) * 0.44;
-  Object.assign(
-    params,
+  return Object.assign(
     {
       ParamHairFront: sway(0.067) * 0.42,
       ParamHairSide: sway(0.142) * 0.78,
@@ -44,11 +43,17 @@ function pose(clip, t, expression, values = {}) {
       ParamHairBack: sway(0.184) * 0.86,
       ParamHairBackTip: sway(0.32),
       ParamPinSwing: sway(0.23) * 0.73,
+      ParamRibbon: sway(0.153) * 0.551,
+      ParamRibbonTip: sway(0.263) * 0.737,
+      ParamPendant: sway(0.195) * 0.64,
+      ParamWing: sway(0.117) * 0.46,
+      ParamVeil: sway(0.38) * 0.696,
+      ParamButterfly: sway(0.169) * 0.37,
       ParamSleeve: sample('ParamBodyAngleZ', 0.21) * 0.086 + sample('ParamWind', 0.14) * 0.23,
     },
+    params,
     values,
   );
-  return params;
 }
 function fit(scene, width, height, fitMode) {
   const { width: w, height: h, landmarks: m } = scene;
@@ -195,11 +200,12 @@ class Painter {
     gl.bindTexture(gl.TEXTURE_2D, this.maps[p.tex]);
     gl.drawElements(gl.TRIANGLES, p.tri.length, gl.UNSIGNED_SHORT, 0);
   }
-  draw(values, view) {
+  draw(values, view, project = null) {
     const { scale: s, x, y } = view,
       w = this.canvas.width,
       h = this.canvas.height;
     const parts = this.rig.eval(values);
+    if (project) project(parts);
     if (!this.gl) return this.affinePreview(parts, view);
     const gl = this.gl;
     gl.viewport(0, 0, w, h);

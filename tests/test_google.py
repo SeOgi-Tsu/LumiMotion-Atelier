@@ -160,7 +160,7 @@ class GoogleContracts(unittest.TestCase):
             self.assertFalse(request.called)
             request.return_value.__enter__.return_value.read.side_effect = [
                 json.dumps(reply([self.parts[k] for k in google.targets(name)])).encode()
-                for name in google.STEPS
+                for name in google.STEPS[:4]
             ]
             job = self.manager.launch(j["id"], self.data, key, blocking=True)
             self.assertEqual(job["status"], "done", job["message"])
@@ -203,7 +203,7 @@ class GoogleContracts(unittest.TestCase):
             self.assertEqual(j["status"], "paused")
             j = self.manager.launch(key, self.data, "fake-key000", kind="resume", blocking=True)
             self.assertEqual(j["status"], "done", j["message"])
-            self.assertEqual(for_new, list(google.STEPS))
+            self.assertEqual(for_new, list(google.STEPS[:4]))
 
     def test_manual_flow_route(self):
         j = self.manager.create(self.art, "图层")
@@ -211,7 +211,7 @@ class GoogleContracts(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(flow.kit(self.art))) as z:
             self.assertIn("source.png", z.namelist())
             self.assertIn("extract.txt", z.namelist())
-            self.assertEqual(len([f for f in z.namelist() if f.startswith("prompts/")]), 8)
+            self.assertEqual(len([f for f in z.namelist() if f.startswith("prompts/")]), 14)
         roles = ["eyes", "body", "fringe", "face", "back"]
         files = [(k + ".png", self.parts[k]) for k in roles]
         with patch.object(google, "build_opener") as http:

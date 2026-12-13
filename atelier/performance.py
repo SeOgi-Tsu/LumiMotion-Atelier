@@ -39,7 +39,14 @@ def motion(axes, duration, seq, loop):
         if loop:
             v[-1] = v[0]
         t = np.linspace(0, duration, len(v))
-        pts = reduced((t, v), 0.027 if "Angle" in k else 0.0024)
+        pts = reduced(
+            (t, v),
+            0.0017
+            if "Angle" in k
+            else 0.000012
+            if k.startswith(("Arm", "Wrist", "Digit"))
+            else 0.00025,
+        )
         seg = list(pts[0])
         for time, value in pts[1:]:
             seg.extend([0, time, value])
@@ -67,55 +74,154 @@ def blink(t, start, width=0.209):
     return 1 - k * k * (3 - 2 * k)
 
 
-def motions(axes):
+def ease(v):
+    z = np.clip(v, 0.0, 1.0)
+    return z * z * z * (10 + z * (-15 + 6 * z))
+
+
+def glide(t, beats):
+    """Timed move, hold and settle. Both velocity and acceleration are
+    zero where a move meets a hold, including at the repeat boundary."""
+    return sum(amount * ease((t - start) / length) for start, length, amount in beats)
+
+
+def follow(t, signal, lag, loop=True):
+    if loop:
+        return np.interp((t - lag) % t[-1], t, signal)
+    return np.interp(t - lag, t, signal)
+
+
+def loose_tracks(t, series, lag=1.0, loop=True):
+    """Secondary movement follows the root with a damped recovery.
+    Delays are in seconds and remain independent of renderer frame rate."""
+
+    def sample(k, delay):
+        return follow(t, series[k], delay * lag, loop)
+
+    def swing(k, delay):
+        back = sample(k, delay)
+        return 1.44 * back - 0.44 * sample(k, delay * 2.1) - 0.74 * series[k]
+
+    wind = series["Wind"]
+    lock = 0.048 * swing("AngleX", 0.156) + 0.021 * swing("AngleZ", 0.12)
+    cloth = 0.087 * swing("BodyAngleZ", 0.164) + 0.032 * swing("BodyAngleX", 0.233)
+    series.update(
+        HairFront=0.042 * swing("AngleX", 0.102) + 0.25 * wind,
+        HairSide=lock + 0.32 * sample("Wind", 0.135),
+        HairSideTip=0.052 * swing("AngleX", 0.294) + 0.53 * sample("Wind", 0.315),
+        HairBack=0.034 * swing("AngleX", 0.22) + 0.32 * sample("Wind", 0.204),
+        HairBackTip=0.047 * swing("AngleX", 0.382) + 0.48 * sample("Wind", 0.41),
+        Ribbon=cloth + 0.19 * sample("Wind", 0.13),
+        RibbonTip=0.127 * swing("BodyAngleZ", 0.29) + 0.45 * sample("Wind", 0.296),
+        Veil=0.076 * swing("BodyAngleX", 0.32) + 0.55 * sample("Wind", 0.36),
+        PinSwing=0.041 * swing("AngleZ", 0.15) + 0.038 * swing("AngleX", 0.18) + 0.29 * wind,
+        Pendant=0.137 * swing("BodyAngleZ", 0.204) + 0.034 * swing("AngleX", 0.101),
+        Wing=0.019 * swing("AngleY", 0.11) + 0.256 * sample("Wind", 0.091),
+        Sleeve=0.47 * cloth + 0.173 * sample("Wind", 0.244),
+    )
+
+
+def motions(axes, tune=None):
+    tune = tune or {}
+    lag = tune.get("lag", 1.0)
+    pace = tune.get("pace", 1.0)
     curves = {}
     for name, secs in [("Idle", 16), ("Breeze", 8)]:
         t = np.linspace(0, secs, secs * 60 + 1)
         q = t * (2 * np.pi / secs)
         beat = 2 * q if name == "Breeze" else 4 * q
-        strong = 1.38 if name == "Breeze" else 0.82
+        strong = 1.23 if name == "Breeze" else 0.84
+        # Phrases are asymmetric. The gaze finds its mark before the head,
+        # the torso follows, then the locks and light cloth settle last.
+        if name == "Idle":
+            shifts = [
+                (0.86, 0.94, 7.28),
+                (2.49, 1.12, -8.71),
+                (4.175, 1.24, -7.03),
+                (6.6, 1.37, 10.37),
+                (9.18, 1.03, 3.36),
+                (11.84, 1.42, -10.21),
+                (14.05, 1.24, 4.94),
+            ]
+        else:
+            shifts = [
+                (0.41, 1.29, 11.4),
+                (2.34, 1.55, -20.1),
+                (5.11, 1.06, 12.55),
+                (6.84, 0.94, -3.85),
+            ]
+        intent = glide(t, shifts)
+        eyes = glide(t, [(a - 0.124, max(0.192, b * 0.242), z * 0.0378) for a, b, z in shifts])
+        # Soft release toward the lens. The short saccade and the return
+        # have different speeds without introducing a high-frequency tremor.
+        eyes -= 0.0376 * follow(t, intent, 0.062)
 
         def sway(delay=0):
             dt = delay * 2 * np.pi / secs
             return strong * (
-                0.78 * np.sin(beat - delay * np.pi / 2 - 0.22)
-                + 0.18 * np.sin(q - dt + 1.38)
-                + 0.05 * np.sin(3 * q - 3 * dt)
+                0.74 * np.sin(beat - delay * np.pi / 2 - 0.22)
+                + 0.19 * np.sin(q - dt + 1.38)
+                + 0.07 * np.sin(3 * q - 3 * dt)
             )
 
-        breath = 0.5 + 0.34 * np.sin(beat - 0.38) - 0.057 * np.cos(beat * 2 + 0.26) + 0.07 * np.sin(q)
-        wind = strong * (
-            0.55 * np.sin(beat - 0.78)
-            + 0.171 * np.sin(1.36 + q * 3)
-            + 0.081 * np.sin(beat * 3 + 0.88)
+        cycle = beat - 0.39 + 0.156 * np.sin(q + 0.3) + 0.083 * np.sin(2 * q - 0.5)
+        breath = (
+            0.482
+            + 0.332 * np.sin(cycle)
+            - 0.073 * np.cos(2 * cycle - 0.49)
+            + 0.059 * np.sin(q - 0.23)
         )
-        direction = 3.6 * np.sin(q + 0.54) + 4.5 * np.sin(beat - 0.74) + 1.28 * np.cos(3 * q - 0.23)
+        wind = strong * (
+            0.372 * np.sin(cycle - 0.49)
+            + 0.204 * np.cos(q * 3 + 0.041)
+            + 0.098 * np.sin(beat * 2 - 0.822)
+        )
+        wind += (0.095 if name == "Idle" else 0.32) * (
+            np.exp(-(((t - 2.41) / 0.81) ** 2)) - np.exp(-(((t - 5.76) / 0.713) ** 2))
+        )
+        direction = (
+            intent
+            + 2.24 * np.sin(q + 0.54)
+            + 1.955 * np.sin(cycle - 0.68)
+            + 0.49 * np.cos(3 * q - 0.21)
+        )
         opened = np.ones_like(t)
-        for j, b in enumerate([1.19, 4.32, 4.61, 7.2, 10.18, 13.82, 15.35]):
+        other = np.ones_like(t)
+        for j, b in enumerate([0.975, 4.19, 4.503, 6.85, 10.49, 13.66, 15.3]):
             if b > secs - 0.29:
                 continue
-            opened *= blink(t, b, 0.173 if j == 2 else 0.214)
+            span = [0.221, 0.17, 0.194, 0.235, 0.211, 0.242, 0.183][j]
+            opened *= blink(t, b, span)
+            other *= blink(t, b + 0.004 * np.cos(b), span * 0.991)
+        lift = (breath - 0.5) * 6.5 + 1.72 * np.sin(q * 3 - 0.71) - 1.46 * np.cos(beat + 0.36)
+        body = follow(t, direction, 0.169 * lag)
         sel = dict(
-            WeightShift=0.87 * sway(),
-            BodyAngleX=3.14 * sway(0.11),
-            BodyAngleY=2.28 * (breath - 0.5),
-            BodyAngleZ=3.1 * sway(0.19),
-            Shoulder=0.24 * sway(0.17),
+            WeightShift=0.52 * sway(0.31) + 0.021 * body,
+            BodySlide=0.26 * sway(0.23),
+            BodyAngleX=0.236 * body + 0.75 * sway(0.091),
+            BodyAngleY=2.91 * (breath - 0.5) + 0.163 * follow(t, lift, 0.18 * lag),
+            BodyAngleZ=1.74 * sway(0.223) - 0.114 * body,
+            Shoulder=0.224 * sway(0.171) - 0.014 * body,
             AngleX=direction,
-            AngleZ=4.66 * sway(0.29),
-            AngleY=(breath - 0.5) * 6.74 + 1.25 * np.sin(3 * q - 0.6),
-            EyeLOpen=opened,
-            EyeROpen=opened,
-            EyeBallX=-0.21 * np.tanh(np.sin(q * 2 + 0.21) * 2.7) + 0.043 * sway(),
-            EyeBallY=0.072 * np.cos(q * 3 - 1),
+            AngleZ=3.63 * sway(0.278) - 0.248 * follow(t, intent, 0.21 * lag),
+            AngleY=lift,
+            EyeLOpen=opened * (0.994 + 0.022 * np.sin(beat - 0.2)),
+            EyeROpen=other * (0.994 + 0.023 * np.sin(beat - 0.213)),
+            EyeBallX=eyes - 0.015 * direction + 0.035 * sway(),
+            EyeBallY=-0.021 * lift + 0.079 * np.cos(q * 3 - 1),
+            EyeShine=0.143 * np.sin(cycle - 0.124) + 0.32 * eyes,
+            IrisSize=0.094 * np.sin(cycle + 0.39) + 0.031 * np.cos(q * 5 + 0.7),
             Breath=breath,
+            Rib=0.71 * np.sin(cycle - 0.115),
+            Collar=0.39 * np.sin(cycle - 0.269),
             Wind=wind,
-            Hem=0.73 * sway(0.68) - 0.135 * np.sin(q * 3 + 0.34),
+            Hem=0.51 * sway(0.687) - 0.124 * np.sin(q * 3 + 0.34),
             TailSway=0.56 * np.sin(q * (2 if secs == 8 else 3) - 0.2) + 0.24 * sway(0.40),
             TailTip=0.52 * np.sin(q * (2 if secs == 8 else 3) - 0.94) + 0.28 * sway(0.73),
-            BrowLY=0.07 * np.sin(q * 4),
-            BrowRY=0.069 * np.sin(q * 4),
+            BrowLY=0.085 * np.sin(q * 4) + 0.128 * eyes,
+            BrowRY=0.062 * np.sin(q * 4 - 0.27) - 0.18 * eyes,
         )
+        loose_tracks(t, sel, lag)
         for side, sg in [("R", 1), ("L", -1)]:
             ear = 0.105 * sway(0.22 + 0.054 * sg)
             for when, amount in [
@@ -141,7 +247,16 @@ def motions(axes):
                 sel["Fan" + side] = 0.109 * np.sin(beat - 0.44)
                 for i in range(1, 6):
                     sel["Digit" + side + str(i)] = 0.16 * np.sin(beat - 0.28 * (i + 1))
-        curves[name] = motion(axes, secs, sel, True)
+            elif "ParamRelax" + side in axes:
+                sel["Relax" + side] = 0.18 * sway(0.49) + sg * 0.041 * np.sin(q * 3 - 0.39)
+                for i in range(1, 6):
+                    sel["Digit" + side + str(i)] = 0.13 * sway(
+                        0.409 + 0.074 * i
+                    ) + sg * 0.051 * np.cos(q * 3 - 0.186 * i)
+        # Resample the loop on the final native 60 Hz clock.
+        length = round(secs * 60 / pace)
+        scaled = {k: np.interp(np.linspace(0, secs, length + 1), t, v) for k, v in sel.items()}
+        curves[name] = motion(axes, length / 60, scaled, True)
     t = np.linspace(0, 1.83, 111)
     shape = np.sin(t * np.pi / 1.83) ** 2
     curves["Nod"] = motion(
@@ -156,22 +271,36 @@ def motions(axes):
         False,
     )
     t = np.linspace(0, 4.8, 289)
-    rise = np.sin(np.pi * t / 4.8) ** 2
-    a = rise * np.tanh(2.5 * np.cos(np.pi * t / 4.8))
-    curves["Turn"] = motion(
-        axes,
-        4.8,
-        dict(
-            AngleX=29 * a,
-            AngleZ=-7 * a,
-            BodyAngleX=6 * a,
-            BodyAngleZ=3 * a,
-            EyeBallX=0.64 * a,
-            EyeLOpen=blink(t, 2.27),
-            EyeROpen=blink(t, 2.27),
-        ),
-        False,
+    beats = [
+        (0.18, 0.96, 24.4),
+        (1.31, 0.52, -2.36),
+        (1.92, 1.28, -46.1),
+        (3.34, 0.43, 2.86),
+        (3.825, 0.942, 21.2),
+    ]
+    look = glide(t, beats)
+    target = glide(t, [(a - 0.122, b * 0.46, c * 0.026) for a, b, c in beats])
+    torso = follow(t, look, 0.14 * lag, False)
+    turn = dict(
+        AngleX=look,
+        AngleZ=-0.213 * follow(t, look, 0.083 * lag, False),
+        AngleY=glide(t, [(0.19, 1, 4.4), (1.49, 1.06, -9.22), (3.87, 0.91, 4.82)]),
+        BodyAngleX=0.21 * torso,
+        BodyAngleZ=0.121 * torso,
+        WeightShift=0.0176 * torso,
+        Shoulder=0.012 * torso,
+        EyeBallX=target - 0.016 * look,
+        EyeBallY=-0.003 * look,
+        EyeLOpen=blink(t, 2.068, 0.215),
+        EyeROpen=blink(t, 2.062, 0.212),
+        EyeShine=-0.006 * look,
+        Wind=0.117 * np.sin(3 * t) * np.sin(np.pi * t / 4.8) ** 2,
     )
+    loose_tracks(t, turn, lag, False)
+    for k, y in turn.items():
+        if k not in ["EyeROpen", "EyeLOpen"]:
+            turn[k] = y * ease((4.8 - t) / 0.614)
+    curves["Turn"] = motion(axes, 4.8, turn, False)
     t = np.linspace(0, 1.8, 109)
     smile = np.sin(t * np.pi / 1.8) ** 2
     wink = 1 - np.clip(2.42 * smile - 0.67, 0, 1)
@@ -211,6 +340,9 @@ def motions(axes):
         dict(
             MouthOpenY=jaw,
             MouthForm=0.45 * env,
+            MouthWidth=jaw * (0.28 * np.cos(t * 7.97 + 0.15) + 0.061),
+            Tongue=jaw * 0.437 * np.sin(14.52 * t),
+            MouthX=env * 0.151 * np.sin(2.28 * t - 0.141),
             MouthPucker=0.56 * jaw * (np.sin(t * 8) + 1) / 2,
             AngleY=3 * np.sin(3 * t) * env,
             EyeLOpen=blink(t, 1.42),
@@ -248,6 +380,12 @@ def motions(axes):
                     seq["Digit" + side + str(i)] = env * (
                         0.16 + 0.75 * np.sin(step - 0.43 - 0.37 * i)
                     )
+            else:
+                seq["Relax" + side] = env * (0.18 + 0.51 * np.sin(0.74 * step - 0.821 * sg))
+                for i in range(1, 6):
+                    seq["Digit" + side + str(i)] = env * (
+                        0.092 + 0.441 * np.sin(0.76 * step - 0.583 - 0.234 * i - 0.56 * sg)
+                    )
         curves["Wave" if full else "Wrist"] = motion(axes, 3.2, seq, False)
     return curves
 
@@ -257,6 +395,29 @@ def expressions(axes):
         "Smile": dict(EyeLOpen=0, EyeROpen=0, EyeLSmile=1, EyeRSmile=1, Cheek=0.54, MouthForm=0.86),
         "Blush": dict(Cheek=0.96, MouthForm=0.4, EyeLOpen=0.86, EyeROpen=0.86),
         "Curious": dict(EyeLOpen=1.145, EyeROpen=1.145, BrowRY=0.52, BrowLY=0.36, MouthForm=0.17),
+        "Focus": dict(
+            EyeLOpen=0.81,
+            EyeROpen=0.84,
+            BrowLY=-0.157,
+            BrowRY=-0.096,
+            IrisSize=0.156,
+            MouthForm=0.226,
+        ),
+        "Surprise": dict(
+            EyeLOpen=1.16,
+            EyeROpen=1.16,
+            BrowLY=0.692,
+            BrowRY=0.67,
+            IrisSize=-0.554,
+            MouthPucker=0.72,
+            MouthForm=-0.079,
+        ),
+        "Winking": dict(
+            EyeROpen=0, EyeRSmile=1, Cheek=0.33, MouthForm=0.59, MouthX=0.238, EyeLOpen=0.967
+        ),
+        "Smirk": dict(
+            EyeLOpen=0.817, EyeROpen=0.924, BrowRY=0.32, MouthForm=0.594, MouthX=-0.41, EyeShine=0.179
+        ),
         "Pout": dict(MouthForm=-0.89, BrowRForm=0.52, BrowLForm=0.52, MouthPucker=0.63),
     }
     return {
@@ -274,7 +435,8 @@ def expressions(axes):
     }
 
 
-def physics(axes):
+def physics(axes, tune=None):
+    lag = (tune or {}).get("lag", 1.0)
     groups = []
     lookup = []
 
@@ -312,7 +474,7 @@ def physics(axes):
                     Position={"X": 0, "Y": offset},
                     Radius=r,
                     Mobility=0.774,
-                    Delay=delay,
+                    Delay=round(float(np.clip(delay * lag**0.42, 0.46, 0.99)), 4),
                     Acceleration=1.09,
                 )
             )
@@ -351,6 +513,20 @@ def physics(axes):
         [("BodyAngleX", "X", 100, False), ("BodyAngleZ", "Angle", 100, True)],
         [("Sleeve", 13, 0.73, 2.32, True)],
     )
+    fabric = [
+        ("BodyAngleX", "X", 63, False),
+        ("AngleX", "X", 37, False),
+        ("BodyAngleZ", "Angle", 100, True),
+    ]
+    group(
+        "Ribbons",
+        fabric,
+        [("Ribbon", 6.9, 0.789, 1.93, False), ("RibbonTip", 9.2, 0.73, 2.51, False)],
+    )
+    group("Veil", fabric, [("Veil", 13.36, 0.762, 2.36, False)])
+    group("Pendant", fabric, [("Pendant", 5.4, 0.776, 2.21, True)])
+    group("Wings", head, [("Wing", 5.6, 0.81, 1.27, False)])
+    group("Skirt", fabric, [("Hem", 10.4, 0.734, 1.82, True)])
     stats = dict(
         PhysicsSettingCount=len(groups),
         TotalInputCount=sum(len(t["Input"]) for t in groups),
@@ -363,7 +539,8 @@ def physics(axes):
     return dict(Version=3, Meta=stats, PhysicsSettings=groups)
 
 
-def vtube(stem, title, uid, axes, camera):
+def vtube(stem, title, uid, axes, camera, tune=None):
+    steady = (tune or {}).get("steady", 1.0)
     settings = []
     hotkeys = []
 
@@ -384,7 +561,7 @@ def vtube(stem, title, uid, axes, camera):
                 UseBlinking=False,
                 UseBreathing=target == "Breath",
                 OutputLive2D="Param" + target,
-                Smoothing=smooth,
+                Smoothing=max(1, round(smooth * steady)),
                 Minimized=False,
             )
         )
@@ -401,8 +578,11 @@ def vtube(stem, title, uid, axes, camera):
         for k in "XY":
             connect("视线 " + k, "EyeRight" + k, "EyeBall" + k, -1, 1, -0.85, 0.85, 9)
         connect("开口", "MouthOpen", "MouthOpenY", 0.025, 0.77, 0, 1, 6)
+        connect("笑意", "MouthSmile", "MouthWidth", 0.18, 0.94, -0.023, 0.29, 11)
         connect("嘴角", "MouthSmile", "MouthForm", 0.08, 0.91, -0.6, 1, 9)
     else:
+        connect("抬舌", "VoiceI", "Tongue", 0.07, 0.93, -0.049, 0.53, 7)
+        connect("元音展唇", "VoiceE", "MouthWidth", 0.05, 0.95, 0, 0.298, 8)
         connect("口播开合", "VoiceVolume", "MouthOpenY", 0.019, 0.79, 0, 0.935, 5)
         for k in "AIUEO":
             connect("元音 " + k, "Voice" + k, "Voice" + k, 0.02, 0.91, 0, 1, 5)
@@ -487,3 +667,95 @@ def vtube(stem, title, uid, axes, camera):
         ParameterSettings=settings,
         Hotkeys=hotkeys,
     )
+
+
+def opening(axes):
+    """Eight seconds, one continuous shot. Source plate, spread, rejoin
+    and settle into the corner. The camera and layer offsets are separate."""
+    t = np.arange(481) / 60.0
+    hold = ease((t - 1.21) / 0.317) * (1 - ease((t - 3.952) / 0.392))
+    start = ease((t - 0.904) / 0.651)
+    land = ease((t - 6.48) / 1.48)
+    live = start * (1 - land)
+    q = 2 * np.pi * (t - 1.22) / 4.36
+    y = glide(
+        t,
+        [
+            (1.27, 0.954, -5.7),
+            (3.29, 1.14, -11.2),
+            (4.541, 1.068, 30.94),
+            (5.809, 0.985, -16.78),
+            (6.963, 0.872, 2.74),
+        ],
+    )
+    seq = dict(
+        AngleX=y,
+        AngleY=glide(
+            t,
+            [
+                (1.18, 0.79, -4.3),
+                (3.607, 0.866, 9.2),
+                (4.82, 1.04, -8.81),
+                (5.77, 0.739, 7.7),
+                (6.45, 1.461, -3.79),
+            ],
+        ),
+        AngleZ=glide(
+            t, [(1.89, 0.94, -3.42), (3.3, 0.941, 8.07), (4.911, 1.204, -12.46), (6.281, 1.484, 7.81)]
+        ),
+        EyeBallX=glide(
+            t,
+            [
+                (3.826, 0.414, -0.323),
+                (4.294, 0.412, 0.854),
+                (4.829, 0.77, -0.741),
+                (5.724, 0.431, 0.238),
+                (6.744, 0.711, -0.028),
+            ],
+        ),
+        EyeBallY=live * (0.071 * np.sin(q - 0.941) - 0.039 * np.sin(q * 2 - 0.171)),
+        EyeShine=0.237 * live * np.cos(q * 1.3 + 0.07),
+        EyeLOpen=(1 - hold) * (1 - 0.049 * np.exp(-(((t - 5.97) / 0.272) ** 2))),
+        EyeROpen=(1 - hold) * (1 - ease((t - 5.682) / 0.139) * (1 - ease((t - 6.123) / 0.271))),
+        EyeRSmile=ease((t - 5.56) / 0.253) * (1 - ease((t - 6.14) / 0.402)),
+        BrowRY=0.263 * live * np.sin(q * 0.92 + 0.317),
+        BrowLY=0.193 * live * np.sin(q * 0.92 + 0.456),
+        Cheek=live * (0.206 + 0.274 * np.exp(-(((t - 5.971) / 0.551) ** 2))),
+        IrisSize=0.127 * live * np.cos(q + 0.171),
+        Catchlight=1 - 0.083 * live * np.cos(q) ** 2,
+        MouthForm=live * (0.31 + 0.535 * np.exp(-(((t - 6.093) / 0.63) ** 2))),
+        MouthWidth=live * 0.092 * np.sin(q - 0.3),
+        MouthX=0.092 * live * np.cos(q * 1.03),
+        WeightShift=0.37 * live * np.sin(q - 0.81),
+        BodySlide=0.137 * live * np.cos(q - 0.821),
+        BodyAngleX=follow(t, y, 0.167, False) * 0.177,
+        BodyAngleZ=2.149 * live * np.sin(q - 0.432),
+        BodyAngleY=1.04 * live * np.cos(q - 0.319),
+        Shoulder=0.171 * live * np.cos(q - 0.146),
+        Rib=0.579 * live * np.sin(q - 0.116),
+        Collar=0.342 * live * np.sin(q - 0.286),
+        Wind=live * (0.368 * np.sin(q - 0.389) + 0.133 * np.sin(2 * q - 0.662)),
+        Hem=0.39 * live * np.sin(q - 0.69),
+    )
+    loose_tracks(t, seq, 1.0, False)
+    seq.update(
+        Butterfly=seq["Wing"],
+        HairLooseR=0.764 * seq["HairSideTip"],
+        HairLooseL=0.724 * seq["HairSideTip"],
+        Flutter=live * (0.163 + 0.129 * np.cos(q * 2 - 0.31)),
+        Strays=0.56 * seq["HairSide"],
+        Loose=0.67 * seq["HairBack"],
+        Halo=0.47 * seq["Wind"],
+        WindTip=follow(t, seq["Wind"], 0.32, False),
+        Chiffon=0.77 * seq["Veil"],
+        Tassel=0.65 * seq["RibbonTip"],
+    )
+    rest = axes["ParamBreath"].initial if "ParamBreath" in axes else 0.0
+    seq["Breath"] = rest + (0.492 + 0.344 * np.sin(q) - 0.047 * np.cos(2 * q) - rest) * live
+    # The last frame is exactly at rest for the following presentation.
+    final = ease((8 - t) / 0.317)
+    for key, vals in list(seq.items()):
+        if "Param" + key in axes:
+            neutral = axes["Param" + key].initial
+            seq[key] = neutral + (vals - neutral) * final
+    return motion(axes, 8, seq, False)

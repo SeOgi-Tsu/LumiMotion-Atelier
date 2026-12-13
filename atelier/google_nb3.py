@@ -16,7 +16,8 @@ from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
-from .prompts import PROMPTS
+from . import VERSION
+from .prompts import MULTI, NAMES, PROMPTS
 from .providers import CUTS, ZZ_PARTS, CloudError, Declined, NoRedirect, Uncertain
 from .vision import MAX_BYTES, RATIOS
 
@@ -24,8 +25,9 @@ ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MODEL = "gemini-nano-banana-3"
 REVISION = "2026-05-20"
 LIMIT = 128 * 1024 * 1024
-STEPS = ("map", "decompose", "closed", "mouth")
+STEPS = MULTI
 LABELS = {
+    **NAMES,
     "map": "部件分区",
     "decompose": "六层分离与遮挡补绘",
     "closed": "闭眼线",
@@ -128,7 +130,7 @@ class Gemini:
                 "Accept": "application/json",
                 "Api-Revision": REVISION,
                 "x-goog-api-key": self._key,
-                "User-Agent": "LumiMotion-Atelier/0.5",
+                "User-Agent": "LumiMotion-Atelier/" + VERSION,
             },
         )
         try:

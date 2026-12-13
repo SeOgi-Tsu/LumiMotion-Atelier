@@ -19,14 +19,27 @@ def padded(data, to):
 
 
 def save_psd(stack, out):
-    layers = stack.data
+    # Cubism clips by mesh index, PSD clips to the nearest unclipped
+    # layer below it. Group children explicitly without changing model order.
+    children = {}
+    for layer in stack.data:
+        if layer.mask:
+            children.setdefault(layer.mask, []).append(layer)
+    layers = []
+    for layer in stack.data:
+        if not layer.mask:
+            layers.append(layer)
+            layers.extend(children.pop(layer.id, []))
+    if children:
+        raise ValueError("Invalid or nested PSD clipping parent")
     size = (stack.w, stack.h)
     merged = Image.new("RGBA", size)
     rec = bytearray(be("h", -len(layers)))
     planes = bytearray()
     for index, layer in enumerate(layers, 1):
         item = layer.record()
-        item["visible"] = layer.role not in ("mouth", "lid", "blush")
+        item["visible"] = layer.role not in ("mouth", "teeth", "tongue", "lid", "happy", "blush")
+        opacity = 148 if layer.role == "shade" else 255
         item["clipBy"] = layer.mask
         code = item["id"]
         title = item["name"] + "  /  " + code
@@ -41,7 +54,7 @@ def save_psd(stack, out):
             raw = im.getchannel(plane).tobytes()
             rec += be("hI", ch, len(raw) + 2)
             planes += be("H", 0) + raw
-        rec += b"8BIMnorm" + be("4B", 255, int(mask), 0 if item["visible"] else 2, 0)
+        rec += b"8BIMnorm" + be("4B", opacity, int(mask), 0 if item["visible"] else 2, 0)
         name = code.encode("ascii")
         utf = title.encode("utf-16-be")
         extra = (
@@ -59,6 +72,8 @@ def save_psd(stack, out):
         if item["visible"]:
             if mask:
                 im.putalpha(ImageChops.multiply(im.getchannel("A"), base.crop((l, t, l + w, t + h))))
+            if opacity != 255:
+                im.putalpha(im.getchannel("A").point(lambda a: round(a * opacity / 255)))
             merged.alpha_composite(im, (l, t))
     section = block(padded(rec + planes, 2)) + bytes(4)
     # The compatibility composite uses a white matte; layer pixels remain straight.

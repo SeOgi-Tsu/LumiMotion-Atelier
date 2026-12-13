@@ -6,7 +6,7 @@
 
 1. 用自己的 Google 项目在 [Google AI Studio](https://aistudio.google.com/apikey) 管理密钥与用量，确认有 [Gemini Nano Banana 3](https://aistudio.google.com/docs/models/gemini-nano-banana-3) 的访问权限。API 结算和 Flow 网页额度分开核实。
 2. 在风笺点 **导入立绘**，选择 **Google Gemini 官方 API**，只在本机表单填入密钥。命令行和 Skill 可使用本地环境变量 `GEMINI_API_KEY`。不要向聊天窗口提供密钥。
-3. 标准最多两次请求，先生成语义分区图，再生成六个全画布 PNG。精拆最多四次请求，另补闭眼线和说话口型。支持选择 1K 和 2K。确认允许上传和计费后才开始。收费基于 Google 项目实际用量，单次请求可含多张图片。
+3. 标准最多两次请求，先生成语义分区图，再生成六个全画布 PNG。精拆最多四次请求，另补闭眼线和说话口型。直播精修最多十次，在精拆基础上再请求六份眼部与衣装细节。支持选择 1K 和 2K。确认允许上传和计费后才开始。收费基于 Google 项目实际用量，单次请求可含多张图片。
 4. 完成后检查双眼、闭嘴、半睁眼、手腕和转头时的发丝接缝。用 **开播试镜** 听一段人声。满意后导出模型。
 
 程序使用 [Interactions API](https://aistudio.google.com/docs/interactions-overview) 和官方[图层分离格式](https://aistudio.google.com/docs/image-generation#layer-decomposition)。处理副本随请求直接发送至 Google，传入 `store: false`。这项设置只控制交互存储，服务方的处理与保留仍以账户条款为准。风笺保存图层、哈希和少量回执信息供本机续做。不要公开项目目录。
@@ -33,6 +33,12 @@
 | `map.png` | 按 `prompts/map.txt` 生成的纯色色块图，区分头发、手、兽耳和尾巴等 |
 | `closed.png` | 一对自然闭合的睫线 |
 | `mouth.png` | 原唇线上一张轻轻张开的嘴 |
+| `pupils.png` | 一对完整虹膜，含上睑挡住的圆弧 |
+| `whites.png` | 不带虹膜的眼白和睫线，与虹膜成对使用 |
+| `happy.png` | 笑眼时上弯的睫线，区别于自然闭眼 |
+| `ornament.png` | 单独补出的发饰 |
+| `fabric.png` | 按提示词配色的衣装分区，可用黑底 |
+| `lining.png` | 去掉活动配饰及外披后补全的衣装，与衣装分区成对使用 |
 
 部件都可以分次导入。单张最多 30 MiB，单次最多 96 MiB，最多暂存 16 张。只导入分区图也可以绑定，缺少的遮挡补画无法凭空恢复。颜色图缺少手和尾巴时，程序不会给没有轮廓依据的部件强加独立控制。
 

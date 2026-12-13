@@ -187,7 +187,12 @@ class Handler(BaseHTTPRequestHandler):
                     workbench=ready,
                     managed=HAS_WB,
                     example=bool(self.server.samples),
-                    limits={"rh": [4, 8], "zzai": [2, 4], "gemini": [2, 4], "flow": [0, 0]},
+                    limits={
+                        "rh": [4, 8, 14],
+                        "zzai": [2, 4, 10],
+                        "gemini": [2, 4, 10],
+                        "flow": [0, 0, 0],
+                    },
                 ),
             )
         if not get and path == "/api/import":
@@ -205,6 +210,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if len(parts) >= 3 and parts[:2] == ["api", "job"]:
             key = parts[2]
+            if (
+                key != "example"
+                and len(parts) == 6
+                and re.fullmatch(r"v[1-9][0-9]{0,4}", parts[3])
+                and parts[4] in ("layer", "restore")
+            ):
+                from .retouch import locate
+
+                number, ident = int(parts[3][1:]), parts[5]
+                folder = m.path(key)
+                if get:
+                    if parts[4] != "layer":
+                        raise NeedReview("图层操作无效。")
+                    _, path = locate(folder, m.load(key), number, ident)
+                    return self.file(path, folder, ident + ".png")
+                if parts[4] == "restore":
+                    if self.body().get("restore") is not True:
+                        raise NeedReview("请选择需还原的部件。")
+                    raw = None
+                else:
+                    raw = self.content(MAX_BYTES)
+                return self.reply(
+                    202, m.launch(key, {"_layer": (number, ident, raw)}, kind="rebuild")
+                )
             if key != "example" and parts[3:4] == ["flow"]:
                 from . import flow
 

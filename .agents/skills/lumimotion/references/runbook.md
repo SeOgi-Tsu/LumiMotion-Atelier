@@ -13,18 +13,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿
 
 ## 云端路径
 
-| 服务 | 参数 | 标准 base | 精拆 fine |
-| --- | --- | ---: | ---: |
-| RunningHub 会员积分 | `--engine rh` | 4 | 8 |
-| 已连接的工作台 | `--engine workbench` | 4 | 8 |
-| ZZAI | `--engine zzai` | 2 | 4 |
-| Google Gemini 官方 API | `--engine gemini` | 2 | 4 |
-| Google Flow 手动导回 | `--engine flow --layers 路径` | 本机无请求 | 网页点数另计 |
+| 服务 | 参数 | 标准 base | 精拆 fine | 直播精修 pro |
+| --- | --- | ---: | ---: | ---: |
+| RunningHub 会员积分 | `--engine rh` | 4 | 8 | 14 |
+| 已连接的工作台 | `--engine workbench` | 4 | 8 | 14 |
+| ZZAI | `--engine zzai` | 2 | 4 | 10 |
+| Google Gemini 官方 API | `--engine gemini` | 2 | 4 | 10 |
+| Google Flow 手动导回 | `--engine flow --layers 路径` | 0 | 0 | 0 |
 
-数字表示整个项目最多创建的付费生成任务数。服务商决定实际费用。请求总金额有硬上限且无法确认足够时，先留在本地。精拆模式增加闭眼和说话口型。RH 先取分区，随后逐项补画。ZZAI、Gemini API 先取分区，再用 NB3 分层接口一次返回多层。一次多层请求可能有多张计费图片。RH 工作台已用实际项目测试，RH 直连、ZZAI 和 Google API 只做过协议模拟测试。接受 1K 或 2K，未指定时优先 1K。下列三条为不同的付费方案，只执行已授权的一条。
+数字表示整个项目最多创建的付费生成任务数。服务商决定实际费用。请求总金额有硬上限且无法确认足够时，先留在本地。精拆模式增加闭眼和说话口型。直播精修再补眼白、虹膜、笑眼、发饰、衣装分区和衣料底稿。Flow 网页额度另计。RH 先取分区，随后逐项补画。ZZAI、Gemini API 先取分区，再用 NB3 分层接口一次返回多层。一次多层请求可能有多张计费图片。RH 工作台已用实际项目测试，RH 直连、ZZAI 和 Google API 只做过协议模拟测试。接受 1K 或 2K，未指定时优先 1K。下列三条为不同的付费方案，只执行已授权的一条。
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine rh --tier fine --resolution 1K --allow 8 --out "D:\交付\星-RH"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine rh --tier pro --resolution 2K --allow 14 --out "D:\交付\星-RH"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine zzai --tier base --resolution 1K --allow 2 --out "D:\交付\星-ZZAI"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine gemini --tier fine --resolution 2K --allow 4 --out "D:\交付\星-官方"
 ```
@@ -47,14 +47,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner list
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner show $Id
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner resume $Id --allow 8
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner resume $Id --allow 14
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner salvage $Id
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner rebuild $Id --tune "D:\画稿\调整.json"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner export $Id --out "D:\交付\星-重绑"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner install $Id --profile mic
 ```
 
-各命令独立使用。`resume` 沿用首次的任务数上限，不会增加额度。RH、ZZAI 直连提交状态不明时先向服务商核实，仅可用 `--task-id 原任务号` 接回对应请求。工作台任务在工作台核实。Gemini API 请求无完整回执时核对后台用量，禁止用其他服务的任务号接回。分层回执已保存时继续原任务会优先读取缓存。暂停不能撤销服务商已经接收的任务。安装选择 `mic` 或 `camera`，只支持本机 Windows Steam 版。安装前需用户明确选择安装，已存在的模型目录会保留。
+各命令独立使用。示例的 14 用于 RH 直播精修。`resume` 沿用首次的任务数上限，不会增加额度。RH、ZZAI 直连提交状态不明时先向服务商核实，仅可用 `--task-id 原任务号` 接回对应请求。工作台任务在工作台核实。Gemini API 请求无完整回执时核对后台用量，禁止用其他服务的任务号接回。分层回执已保存时继续原任务会优先读取缓存。暂停不能撤销服务商已经接收的任务。安装选择 `mic` 或 `camera`，只支持本机 Windows Steam 版。安装前需用户明确选择安装，已存在的模型目录会保留。
 
 ## 定位与幅度
 
@@ -63,8 +63,19 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner install $Id --pr
 ```json
 {
   "manual": {"left": [210, 190], "right": [328, 193], "mouth": [268, 264], "jaw": [268, 312]},
-  "adjust": {"turn": 0.85, "flow": 0.9, "breath": 1, "open": 1}
+  "adjust": {"turn": 0.85, "flow": 0.9, "breath": 1, "open": 1, "gaze": 0.8, "pace": 0.9, "lag": 1, "steady": 1.1}
 }
 ```
 
-`turn` 为 0.2–1.15，`flow` 为 0–1.42，`breath` 为 0–1.35，`open` 为 0.45–1.45。需要保持上版微调时先读 `show`，在原配置基础上修改。`rebuild` 只读取本地图片与部件。
+`turn` 为 0.2–1.15，`flow` 为 0–1.42，`breath` 为 0–1.35，`open` 为 0.45–1.45。`gaze` 视线为 0.36–1.34，`pace` 待机速度为 0.64–1.32，`lag` 延迟为 0.56–1.42，`steady` 平滑为 0.54–1.69。需要保持上版微调时先读 `show`，在原配置基础上修改。`rebuild` 只读取本地图片与部件。
+
+## 只改一层
+
+先看部件 ZIP 里的 `layers.json`，从中选择真实存在的部件 ID。下例 `PinL` 只是示意。下载对应裁切件，保持尺寸及透明背景。也可用全画布单层 PNG，所有非透明像素须落在部件边界内。以下两条分别用于替换和还原，按需执行一条。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner rebuild $Id --replace-layer PinL "D:\画稿\修正发饰.png"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner rebuild $Id --restore-layer PinL
+```
+
+只适用于自己生成的自动工程。操作另存新版本，保留历次导出，后续重绑会继续复用匹配的修正。多次操作沿用同一项目 ID。

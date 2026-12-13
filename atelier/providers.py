@@ -17,6 +17,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from . import VERSION
 from .prompts import PROMPTS, TIERS
 
 RH = "https://www.runninghub.ai"
@@ -58,7 +59,7 @@ def limit(provider, tier):
     if tier not in TIERS:
         raise CloudError("未知的制作规格。")
     if provider in ("zzai", "gemini"):
-        return 2 if tier == "base" else 4
+        return {"base": 2, "fine": 4, "pro": 10}[tier]
     if provider in ("rh", "workbench"):
         return len(TIERS[tier])
     raise CloudError("未知的服务。")
@@ -126,7 +127,7 @@ def multipart(image, fields=()):
 
 def request(url, body=None, headers=None, create=False, media=False):
     data = None
-    h = {"User-Agent": "LumiMotionAtelier/0.4", "Accept": "application/json"}
+    h = {"User-Agent": "LumiMotionAtelier/" + VERSION, "Accept": "application/json"}
     if isinstance(body, tuple):
         data, h["Content-Type"] = body
     elif body is not None:
@@ -202,7 +203,7 @@ def zz_contract(code, source, ratio, resolution):
         )
     else:
         q = PROMPTS[code]
-        if code != "map":
+        if code not in ("map", "fabric"):
             q = q.replace(
                 "genuine transparent RGBA", "a uniform solid chroma green background #00ff00"
             ).replace("fully transparent", "solid green")

@@ -126,19 +126,21 @@
       a['Param' + name] = v[i] * (name === 'MouthOpenY' ? amount : 1) * end;
     }
     a.ParamMouthOpenY = clamp(a.ParamMouthOpenY);
+    a.ParamMouthWidth = (v[4] * 0.263 - v[7] * 0.182 + v[6] * 0.156) * end;
+    a.ParamTongue = clamp(v[4] * 0.62 - v[5] * 0.22, -1, 1) * end;
     if (!gesture) return a;
     const pulse = bump(t, 1.33, 0.53) + 0.56 * bump(t, 6.88, 0.92);
     a.ParamMouthForm = clamp(a.ParamMouthForm + 0.29 * pulse, -1, 1);
     a.ParamAngleY += load * 2.3 + 1.27 * Math.sin(3.24 * t + 0.24) * load;
     a.ParamAngleZ += 1.85 * load * Math.cos(1.75 * t);
-    a.ParamBrowRY += 0.18 * load + 0.16 * pulse;
-    a.ParamBrowLY += 0.17 * load + 0.19 * pulse;
-    a.ParamShoulder += load * 0.135;
+    a.ParamBrowRY = (a.ParamBrowRY || 0) + 0.18 * load + 0.16 * pulse;
+    a.ParamBrowLY = (a.ParamBrowLY || 0) + 0.17 * load + 0.19 * pulse;
+    a.ParamShoulder = (a.ParamShoulder || 0) + load * 0.135;
     const wave = set.Wave || set.Wrist;
     if (wave && t < wave.Meta.Duration + 0.09) {
       const m = Math.max(0, t - 0.09);
       for (const c of wave.Curves) {
-        if (/^Param(Wrist|Digit|Fan)/.test(c.Id)) {
+        if (/^Param(Arm[LR]|Hand[LR]|Wrist|Digit|Fan|Relax)/.test(c.Id)) {
           a[c.Id] = blend(
             a[c.Id] || 0,
             atTime(c, m),
@@ -168,7 +170,9 @@
     return a;
   }
   function motion(scene, track, amount, gesture, script) {
-    const axes = scene.parameters.filter((p) => voiceNames.includes(p.id.slice(5)));
+    const axes = scene.parameters.filter((p) =>
+      [...voiceNames, 'MouthWidth', 'Tongue'].includes(p.id.slice(5)),
+    );
     const duration = Math.max(0.001, Math.round(track.duration * 1000000) / 1000000);
     const n = Math.max(1, Math.ceil(duration * fps));
     const curves = axes.map((p) => ({ Target: 'Parameter', Id: p.id, Segments: [] }));

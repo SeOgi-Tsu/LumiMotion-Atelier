@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/ui/audition.css" />
     <script defer src="/ui/voice.js"></script>
     <script defer src="/ui/video.js"></script>
+    <script defer src="/ui/opening.js"></script>
     <script defer src="/ui/app.js"></script>
     <script defer src="/ui/audition.js"></script>
   </head>
@@ -32,7 +33,7 @@
       </button>
       <i class="rule"></i>
       <button class="line" id="import"><i data-icon="upload"></i>导入立绘</button>
-      <button id="openStage" disabled title="开播试镜 · 换上自己的声音">
+      <button id="openStage" disabled title="开播试镜 · 拆件开场、配音与导出">
         <i data-icon="camera"></i><span>开播试镜</span>
       </button>
       <button class="accent" id="export" disabled><i data-icon="box"></i>导出模型</button>
@@ -243,6 +244,9 @@
           </div>
           <div class="avTools">
             <div class="avTabs" role="group" aria-label="镜头">
+              <button type="button" data-shot="intro" title="原画、拆件、重组、回眸和右下角，共 8 秒">
+                拆件开场
+              </button>
               <button type="button" data-shot="talk" aria-pressed="true">口播</button>
               <button type="button" data-shot="full">全身</button>
               <button type="button" data-shot="pip">右下角</button>
@@ -251,6 +255,7 @@
             <label class="avSelect"
               ><span class="avSwatch"></span>
               <select id="avRoom" aria-label="试镜背景">
+                <option value="sky">星夜舞台</option>
                 <option value="sakura">花间电台</option>
                 <option value="swan">月下琴房</option>
                 <option value="cream">米白摄影棚</option>

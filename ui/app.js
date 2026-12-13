@@ -75,8 +75,34 @@ const clipNames = {
   Speak: '说话',
   Wave: '挥手',
   Wrist: '转腕',
+  Look: '侧看',
+  Breathe: '深呼吸',
+  Glance: '回望',
+  Show: '摊手介绍',
+  Point: '指向',
+  Heart: '手放心口',
+  Bow: '鞠躬',
+  One: '手势一',
+  Two: '手势二',
+  Three: '手势三',
+  Like: '点赞',
 };
-const faces = { '': '自然', Smile: '微笑', Blush: '害羞', Curious: '好奇', Pout: '嘟嘴' };
+const faces = {
+  '': '自然',
+  Smile: '微笑',
+  Blush: '害羞',
+  Curious: '好奇',
+  Pout: '嘟嘴',
+  Focus: '专注',
+  Surprise: '惊讶',
+  Winking: '单眨',
+  Smirk: '俏皮',
+  Warm: '温柔',
+  Wow: '惊喜',
+  Think: '若有所思',
+  Shy: '脸红',
+  Sleep: '困倦',
+};
 const markNames = { left: '画面左眼', right: '画面右眼', mouth: '嘴心', jaw: '下巴' };
 const engines = {
   rh: 'RunningHub',
@@ -86,6 +112,7 @@ const engines = {
   flow: 'Google Flow · 导回图层',
   local: '本地草稿',
   example: '运行示例',
+  authored: '专属绑定',
 };
 const states = { ready: '待制作', done: '已完成', paused: '已暂停', uncertain: '待核对', failed: '需处理' };
 const terminal = (j) => !j || !!states[j.status];
@@ -405,6 +432,10 @@ function showOriginal(val) {
 }
 function selectTool(t) {
   if (t === 'mesh' && !scene) return;
+  if (t === 'marks' && job?.authored) {
+    toast('专属工程的五官已绑定。到制作页可调直播手感。');
+    return;
+  }
   tool = t;
   activePoint = null;
   $('stage').dataset.tool = t;
@@ -441,7 +472,7 @@ function soften(ms) {
   render();
 }
 function previewPose(now) {
-  const to = pose(current(), elapsed, scene.expressions[face], pinned);
+  const to = tunePreview(pose(current(), elapsed, scene.expressions[face], pinned));
   if (!crossfade) return to;
   const u = clamp((now - crossfade.start) / crossfade.ms),
     f = u * u * (3 - 2 * u);
@@ -463,7 +494,13 @@ function changeClip(name) {
   clip = name;
   elapsed = 0;
   $('clip').value = clip;
-  if ((name === 'Wrist' || name === 'Wave') && mode !== 'all') setFit('all');
+  if (
+    scene.motions[name].Curves.some((c) => /^Param(Arm|Wrist|Hand)/.test(c.Id)) &&
+    mode !== 'all' &&
+    name !== 'Idle' &&
+    name !== 'Breeze'
+  )
+    setFit('all');
   $('duration').textContent = fmt(duration());
   $('graph').setAttribute('aria-valuemax', duration());
   drawCurve();
@@ -545,7 +582,11 @@ function frame(now) {
   requestAnimationFrame(frame);
   if ($('audition').open || !job || !$('stage').clientWidth) return;
   if (playing) {
-    if (previous) elapsed += Math.min(0.16, (now - previous) / 1000) * speed;
+    if (previous)
+      elapsed +=
+        Math.min(0.16, (now - previous) / 1000) *
+        speed *
+        (current()?.Meta.Loop && !sample() ? tuneRatio('pace') : 1);
     previous = now;
     if (elapsed >= duration()) {
       if (loop) elapsed %= duration();
@@ -681,10 +722,82 @@ on(
 
 /* Actual pieces, texture miniatures and local selection. */
 const groups = [
-  ['头发与配饰', ['ear', 'pin', 'fringe', 'lock', 'back']],
-  ['眼睛与眉毛', ['eye', 'iris', 'lash', 'lid', 'brow']],
-  ['面部与嘴型', ['face', 'blush', 'lip', 'mouth']],
-  ['身体与衣袖', ['body', 'arm', 'sleeve', 'hand', 'finger', 'tail', 'paper']],
+  [
+    '头发与配饰',
+    [
+      'ear',
+      'pin',
+      'fringe',
+      'lock',
+      'back',
+      'back_hair',
+      'front_hair',
+      'hair_crown',
+      'hairpin',
+      'side_hair_l',
+      'side_hair_r',
+      'shade',
+    ],
+  ],
+  [
+    '眼睛与眉毛',
+    [
+      'eye',
+      'iris',
+      'lash',
+      'lower',
+      'shine',
+      'happy',
+      'lid',
+      'brow',
+      'eyebrows',
+      'eye_closed',
+      'eye_highlight_inner_l',
+      'eye_highlight_inner_r',
+      'eye_iris_l',
+      'eye_iris_r',
+      'eye_lash_l',
+      'eye_lash_r',
+      'eye_sclera_l',
+      'eye_sclera_r',
+    ],
+  ],
+  [
+    '脸部与口型',
+    [
+      'face',
+      'blush',
+      'lip',
+      'mouth',
+      'nose',
+      'teeth',
+      'tongue',
+      'head_base',
+      'ear_l',
+      'ear_r',
+      'mouth_cavity',
+      'mouth_teeth',
+      'mouth_tongue',
+    ],
+  ],
+  [
+    '身体与衣装',
+    [
+      'body',
+      'sleeve',
+      'tail',
+      'paper',
+      'bow',
+      'charm',
+      'veil',
+      'skirt',
+      'ribbon',
+      'accessory',
+      'skirt_front',
+      'neck',
+    ],
+  ],
+  ['手臂与手型', ['arm', 'arm_l', 'arm_r', 'hand', 'finger']],
 ];
 function layerPanel() {
   if (!scene) return;
@@ -737,14 +850,18 @@ function layerPanel() {
         ' · ' +
         p.id +
         ' · ' +
-        ({ repaired: '遮挡补绘', procedural: '程序绘制', original: '来自原画', completion: '表情补画' }[
-          p.paint
-        ] || '部件');
+        ({
+          repaired: '遮挡补绘',
+          procedural: '程序绘制',
+          original: '来自原画',
+          completion: '表情补画',
+          retouched: '本机修正',
+        }[p.paint] || '部件');
       if (!thumbCache.has(p.id))
         thumbCache.set(p.id, painter.thumb(scene.meshes.findIndex((m) => m.id === p.id)));
       pick.append(thumbCache.get(p.id));
       const text = document.createElement('span');
-      text.textContent = layerText(p);
+      text.textContent = (p.paint === 'retouched' ? '✎  ' : '') + layerText(p);
       text.className = 'trunc';
       pick.append(text);
       pick.onclick = () => {
@@ -775,7 +892,10 @@ function layerPanel() {
   const n = scene.layers.length,
     hidden = painter.hidden.size;
   $('leftFoot').innerHTML =
-    ic('stack') + '<span>' + (n - hidden) + ' / ' + n + ' 可见</span>' + btn('reveal', '全部显示');
+    (selection && !sample() && !job.authored
+      ? btn('partEdit', '修整单层', 'upload', 'layer-edit')
+      : ic('stack') + '<span>' + (n - hidden) + ' / ' + n + ' 可见</span>') + btn('reveal', '全部显示');
+  on('partEdit', () => editLayer(selection));
   on('reveal', () => {
     painter.hidden.clear();
     selection = null;
@@ -858,12 +978,21 @@ function sliderList(block, items, custom = false, wide = false) {
       out.textContent = percent(tune[key]);
       paintTrack(input);
     };
-    if (custom) syncLocal();
-    else sliders.push({ id: key, input, out, row });
+    if (custom) {
+      input.dataset.tune = key;
+      syncLocal();
+    } else if (/^ParamHand[LR]$/.test(key)) {
+      input.step = '1';
+      sliders.push({ id: key, input, out, row });
+    } else sliders.push({ id: key, input, out, row });
     input.oninput = () => {
       if (custom) {
         tune[key] = Number(input.value);
         syncLocal();
+        if (scene) {
+          render();
+          if (tool === 'marks' || original) selectTool('live');
+        }
       } else {
         pinned[key] = Number(input.value);
         if (tool === 'marks' || original) selectTool('live');
@@ -875,6 +1004,7 @@ function sliderList(block, items, custom = false, wide = false) {
       if (custom) {
         tune[key] = 1;
         syncLocal();
+        render();
       } else {
         delete pinned[key];
         render();
@@ -972,6 +1102,18 @@ function motionPanel() {
     e.append(node);
   }
   b.append(e);
+  b.insertAdjacentHTML(
+    'beforeend',
+    '<div class="poseTools">' +
+      btn('saveFace', '另存表情', 'downfile') +
+      (sample() ? '' : btn('feel', '调直播手感', 'wave')) +
+      '</div>',
+  );
+  on('saveFace', exportExpression);
+  on('feel', () => {
+    switchTab('adjust');
+    $('tuneReset')?.closest('section')?.scrollIntoView({ block: 'start' });
+  });
   on('resetPose', resetPose);
   const m = addPanel('姿态', btn('release', '松开控制'));
   padRow(m);
@@ -987,9 +1129,13 @@ function motionPanel() {
     { key: 'EyeLOpen', title: '右眼开合' },
     { key: 'MouthOpenY', title: '张嘴' },
     { key: 'MouthForm', title: '嘴角' },
+    'IrisSize',
+    'EyeShine',
+    'MouthWidth',
+    'Tongue',
     { key: 'Cheek', title: '脸颊' },
   ]);
-  const handItems = scene.parameters.filter((p) => p.family === '手部');
+  const handItems = scene.parameters.filter((p) => ['手部', '手势', '手指'].includes(p.family));
   if (handItems.length) {
     const hand = addPanel('手部', btn('wave', scene.motions.Wave ? '播放挥手' : '播放转腕', 'play'));
     sliderList(
@@ -1006,7 +1152,20 @@ function motionPanel() {
     });
   }
   const hair = addPanel('发丝与衣袖');
-  sliderList(hair, ['Wind', 'HairSideTip', 'HairBackTip', 'PinSwing', 'Sleeve', 'Hem']);
+  sliderList(hair, [
+    'Wind',
+    'HairSideTip',
+    'HairBackTip',
+    'PinSwing',
+    'Wing',
+    'Butterfly',
+    'Sleeve',
+    'Ribbon',
+    'RibbonTip',
+    'Pendant',
+    'Veil',
+    'Hem',
+  ]);
   if (['EarR', 'EarL', 'TailSway'].some((n) => painter.rig.index['Param' + n])) {
     const anim = addPanel('耳朵与尾巴');
     sliderList(anim, ['EarR', 'EarL', 'TailSway', 'TailTip']);
@@ -1065,6 +1224,12 @@ const names = {
   eyes: '眼睛与睫毛',
   closed: '闭眼线',
   mouth: '说话口型',
+  fabric: '领结、首饰和衣摆分区',
+  lining: '饰物下方衣料补画',
+  pupils: '完整虹膜与眼神光',
+  whites: '眼白和睫线补全',
+  happy: '笑眼睫线',
+  ornament: '头饰与挂件',
   decompose: '图层拆分与补画',
 };
 let flowChoices = new Map(),
@@ -1199,16 +1364,17 @@ function flowPanel(b) {
   }
 }
 
+const levelName = (name) => ({ base: '标准', fine: '精拆', pro: '直播精修' })[name] || '本机';
 function maxJobs() {
-  return engine === 'local' || engine === 'example'
+  return ['local', 'example', 'authored', 'flow'].includes(engine)
     ? 0
-    : state.limits[engine === 'workbench' ? 'rh' : engine][tier === 'base' ? 0 : 1];
+    : state.limits[engine === 'workbench' ? 'rh' : engine][{ base: 0, fine: 1, pro: 2 }[tier] ?? 1];
 }
 function plan() {
   if (!maxJobs()) return [];
   const ids = ['zzai', 'gemini'].includes(engine)
-    ? ['map', 'decompose', 'closed', 'mouth']
-    : Object.keys(names);
+    ? ['map', 'decompose', 'closed', 'mouth', 'fabric', 'lining', 'pupils', 'whites', 'happy', 'ornament']
+    : Object.keys(names).filter((k) => k !== 'decompose');
   return ids.slice(0, maxJobs());
 }
 function billing() {
@@ -1319,25 +1485,124 @@ function stageStatus() {
     chooseMobile('right');
   });
 }
+const standardFit = { turn: 1, flow: 1, breath: 1, open: 1, gaze: 1, pace: 1, lag: 1, steady: 1 };
+const styles = {
+  讲解: {
+    turn: 0.76,
+    flow: 0.69,
+    breath: 0.78,
+    open: 1.09,
+    gaze: 0.79,
+    pace: 0.86,
+    lag: 0.87,
+    steady: 1.19,
+  },
+  自然: standardFit,
+  灵动: {
+    turn: 1.04,
+    flow: 1.21,
+    breath: 1.13,
+    open: 1.06,
+    gaze: 1.11,
+    pace: 1.095,
+    lag: 1.16,
+    steady: 0.93,
+  },
+};
+const tuneRatio = (k) => tune[k] / (scene?.modifiers?.[k] ?? 1);
+function tunePreview(out) {
+  if (!scene || sample()) return out;
+  for (const p of scene.parameters) {
+    const id = p.id;
+    if (!(id in out) || id in pinned) continue;
+    const key = /^ParamAngle/.test(id)
+      ? 'turn'
+      : /^ParamEyeBall/.test(id)
+        ? 'gaze'
+        : id === 'ParamMouthOpenY'
+          ? 'open'
+          : /^Param(Breath|Rib$|Collar)/.test(id)
+            ? 'breath'
+            : /^Param(Hair|Ribbon|Veil|Pendant|Butterfly|Wing|PinSwing|Hem|Chiffon|Tassel|Strays|Loose|Halo|Sleeve|Wind)/.test(
+                  id,
+                )
+              ? 'flow'
+              : null;
+    if (!key) continue;
+    const v = tuneRatio(key);
+    if (Number.isFinite(v)) out[id] = p.initial + (out[id] - p.initial) * v;
+  }
+  return out;
+}
 function tuneControls() {
-  const b = addPanel('导出动作幅度', btn('tuneReset', '还原', 'reset'));
+  const b = addPanel('直播手感', btn('tuneReset', '还原', 'reset'));
+  const bar = document.createElement('div');
+  bar.className = 'tuneSets';
+  b.append(bar);
+  for (const [key, values] of Object.entries(styles)) {
+    const option = document.createElement('button');
+    option.textContent = key;
+    option.onclick = () => {
+      Object.assign(tune, values);
+      rebuildControls();
+      if (scene) {
+        selectTool('live');
+        play(true);
+      }
+    };
+    bar.append(option);
+  }
   sliderList(
     b,
     [
       { key: 'turn', title: '转头', min: 0.2, max: 1.15 },
-      { key: 'flow', title: '发丝与袖口', min: 0, max: 1.42 },
+      { key: 'gaze', title: '视线', min: 0.36, max: 1.34 },
       { key: 'breath', title: '呼吸', min: 0, max: 1.35 },
+      { key: 'flow', title: '发丝与衣料', min: 0, max: 1.42 },
       { key: 'open', title: '开口', min: 0.45, max: 1.45 },
+      { key: 'pace', title: '待机速度', min: 0.64, max: 1.32 },
+      { key: 'lag', title: '跟随延迟', min: 0.56, max: 1.42 },
+      { key: 'steady', title: '面捕平滑', min: 0.54, max: 1.69 },
     ],
     true,
   );
-  on('tuneReset', () => {
-    const inputs = all('input', b);
-    for (const el of inputs) {
-      el.value = 1;
+  function rebuildControls() {
+    for (const el of all('input', b)) {
+      el.value = tune[el.dataset.tune];
       el.dispatchEvent(new Event('input'));
     }
+  }
+  on('tuneReset', () => {
+    Object.assign(tune, standardFit, job.adjust);
+    rebuildControls();
   });
+  b.insertAdjacentHTML(
+    'beforeend',
+    '<p class="note">' +
+      (scene
+        ? '画布估算幅度与待机速度。重绑另存后，跟随延迟和追踪平滑写入模型包。'
+        : '选一套起始手感，制作好后仍能用原图层重绑。') +
+      '</p>',
+  );
+}
+function exportExpression() {
+  if (!scene) return;
+  const v = Object.fromEntries((scene.expressions[face]?.Parameters || []).map((p) => [p.Id, p.Value]));
+  Object.assign(v, pinned);
+  const params = scene.parameters
+    .filter((p) => p.id in v)
+    .map((p) => ({ Id: p.id, Value: clamp(v[p.id], p.keys[0], p.keys.at(-1)), Blend: 'Overwrite' }));
+  if (!params.length) {
+    toast('先选一种表情，或拖动想保存的参数。');
+    return;
+  }
+  const exp = { Type: 'Live2D Expression', FadeInTime: 0.19, FadeOutTime: 0.23, Parameters: params };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(exp, null, 2)], { type: 'application/json' }));
+  a.download = job.report.folder + '_' + (face || 'Custom') + '_edit.exp3.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('已导出表情。把文件放进 VTS 模型文件夹后，给它设置快捷键。', 6000);
 }
 function summaryPanel() {
   const r = job.report;
@@ -1351,7 +1616,8 @@ function summaryPanel() {
       '</dd><dt>制作方式</dt><dd>' +
       (sample()
         ? 'RH 精拆'
-        : engines[engine] + (engine === 'local' ? '' : tier === 'fine' ? ' · 精拆' : ' · 标准')) +
+        : engines[engine] +
+          (['local', 'flow', 'authored'].includes(engine) ? '' : ' · ' + levelName(tier))) +
       '</dd>' +
       '<dt>模型</dt><dd>' +
       r.meshes +
@@ -1409,19 +1675,23 @@ function guideEngine() {
     [
       state.managed ? 'workbench' : 'rh',
       '有 RH 国际站会员',
-      '逐项补画。标准最多 4 项，精拆最多 8 项。需要 NORMAL 通道及指定应用权限。',
+      '逐项补画。标准 / 精拆 / 直播精修分别最多 4、8、14 项。需要 NORMAL 通道及指定应用权限。',
     ],
     [
       'gemini',
       '有 Google API 项目',
-      '用自己的 Gemini API Key。标准最多 2 项，精拆最多 4 项。费用记在 API 项目。',
+      '用自己的 Gemini API Key。标准 / 精拆 / 直播精修分别最多 2、4、10 项。费用记在 API 项目。',
     ],
     [
       'flow',
       '平常用 Flow 网页',
       '先下载工作包，在自己的 Flow 里手动提取图层，再拖回 PNG 或 ZIP。本机绑定不额外请求 API。',
     ],
-    ['zzai', '有 ZZAI 账号', '标准最多 2 项，精拆最多 4 项。此通道会为上传图生成临时公网链接。'],
+    [
+      'zzai',
+      '有 ZZAI 账号',
+      '标准 / 精拆 / 直播精修分别最多 2、4、10 项。此通道会为上传图生成临时公网链接。',
+    ],
   ];
   sheet(
     '选择制作通道',
@@ -1459,6 +1729,12 @@ function formPanel() {
     running = !terminal(job),
     r = $('rightFoot');
   if (done) summaryPanel();
+  if (done && job.authored) {
+    tuneControls();
+    r.innerHTML = btn('build', '另存本机调校版', 'reset', 'accent wide');
+    on('build', () => submit('rebuild'));
+    return;
+  }
   if (sample()) {
     const b = addPanel('制作自己的模型');
     b.insertAdjacentHTML(
@@ -1567,17 +1843,21 @@ function formPanel() {
       spec.insertAdjacentHTML(
         'beforeend',
         ready
-          ? '<div class="filter-row"><button data-tier="base">标准</button><button data-tier="fine">精拆</button></div>' +
+          ? '<div class="filter-row"><button data-tier="base">标准</button><button data-tier="fine">精拆</button><button data-tier="pro">直播精修</button></div>' +
               '<div class="row"><span>生成分辨率</span><div class="space"></div>' +
               option('res', { '1K': '1K', '2K': '2K' }, resolution, '分辨率') +
               '</div>'
-          : '<p>' + (tier === 'fine' ? '精拆' : '标准') + ' · ' + resolution + '</p>',
+          : '<p>' + levelName(tier) + ' · ' + resolution + '</p>',
       );
       spec.insertAdjacentHTML('beforeend', '<p class="note" id="cap"></p>');
       function showSpec() {
         all('[data-tier]').forEach((x) => x.classList.toggle('on', tier === x.dataset.tier));
         $('cap').textContent =
-          (tier === 'base' ? '优先补齐后发、素面和衣装。' : '增加闭眼线、口型等细节补画。') +
+          (tier === 'pro'
+            ? '在精拆上再补虹膜、眼白、笑眼、头饰和衣装两层。适合常用形象。'
+            : tier === 'base'
+              ? '优先补齐后发、素面和衣装。'
+              : '增加闭眼线、口型等细节补画。') +
           '本项目最多 ' +
           maxJobs() +
           ' 项付费生成，费用由平台结算。';
@@ -1693,7 +1973,7 @@ function confirmJob(kind) {
       '</b> · ' +
       engines[engine] +
       '</p><p class="note">' +
-      (tier === 'fine' ? '精拆' : '标准') +
+      levelName(tier) +
       ' · ' +
       resolution +
       ' · Nano Banana 3</p>' +
@@ -1729,7 +2009,9 @@ function setHeader() {
   $('tag').textContent = sample()
     ? '示例'
     : job?.generation
-      ? 'v' + job.generation
+      ? job?.authored
+        ? '专属'
+        : '第 ' + job.generation + ' 稿'
       : states[job?.status] || '制作中';
   $('saved').lastElementChild.textContent = sample() ? '只读示例' : job ? '本机保存' : '本机运行';
   $('export').disabled = !edited();
@@ -1766,7 +2048,7 @@ async function openJob(id, fresh) {
     tier = j.tier;
     resolution = j.resolution;
     manual = { ...j.manual };
-    tune = { ...j.adjust };
+    tune = { ...standardFit, ...j.adjust };
     crossfade = null;
     elapsed = 0;
     face = '';
@@ -1788,7 +2070,8 @@ async function openJob(id, fresh) {
         if (key !== token) return;
         painter = new Painter($('draw'), data, imgs);
         scene = data;
-        for (const k of Object.keys(faces)) expressions.set(k, painter.miniature(k));
+        for (const k of Object.keys(faces))
+          if (!k || scene.expressions[k]) expressions.set(k, painter.miniature(k));
         if (!painter.gl) toast('浏览器未启用 WebGL，当前为简化预览。导出仍包含完整网格。', 7000);
       } catch (e) {
         if (key !== token) return;
@@ -1800,7 +2083,7 @@ async function openJob(id, fresh) {
     setFit(scene ? 'half' : 'all');
     selectTool('live');
     all('[data-tool]').forEach((b) => {
-      b.disabled = b.dataset.tool === 'mesh' && !scene;
+      b.disabled = (b.dataset.tool === 'mesh' && !scene) || (b.dataset.tool === 'marks' && !!job.authored);
     });
     $('compare').disabled = !scene;
     $('openStage').disabled = !scene;
@@ -2018,6 +2301,122 @@ async function download(j, file, suffix, button) {
   } finally {
     button.disabled = false;
   }
+}
+function editLayer(id) {
+  const version = job,
+    part = scene.layers.find((m) => m.id === id);
+  if (!part || sample() || version.authored) return;
+  const [x, y, w, h] = part.bounds;
+  const fixed = !!version.corrections?.[id];
+  let file = null;
+  sheet(
+    '修整单层 · ' + part.name,
+    '<p class="note">' +
+      escapeText(id) +
+      '　' +
+      w +
+      ' × ' +
+      h +
+      ' px　画布位置 (' +
+      x +
+      ', ' +
+      y +
+      ')</p>' +
+      '<div class="patchProof"><figure><div><img id="oldPart" alt="当前部件"></div><figcaption>当前版本</figcaption></figure>' +
+      '<figure><div><img id="newPart" alt="修正预览" hidden><button id="selectPatch">' +
+      ic('upload') +
+      '选 PNG</button></div><figcaption id="patchState">等待选择</figcaption></figure></div>' +
+      '<p>把当前部件下载到本机，保留尺寸和透明背景。也可用 ' +
+      job.width +
+      ' × ' +
+      job.height +
+      ' 的原画布 PNG，只显示这一层，位置保持不变。</p>' +
+      '<div class="row">' +
+      btn('saveLayer', '下载当前层', 'downfile', 'line') +
+      btn('choosePatch', '换一张 PNG', 'upload', 'line') +
+      '</div>' +
+      '<input type="file" id="patchFile" accept="image/png,.png" hidden>' +
+      '<p class="note" id="patchNote">使用已保存的定位和动作设置，本机重绑另存一稿，不会提交云端任务。</p>' +
+      '<div class="row">' +
+      (fixed ? btn('restorePart', '还原该层', 'reset', 'line') : '') +
+      btn('applyPatch', '应用并另存', '', 'accent') +
+      '</div>',
+  );
+  const apply = $('applyPatch'),
+    input = $('patchFile'),
+    notice = $('patchNote'),
+    newPart = $('newPart'),
+    status = $('patchState');
+  apply.disabled = true;
+  previewImage($('oldPart'), base(version) + '/layer/' + id);
+  on('saveLayer', () => download(version, 'layer/' + id, id + '.png', $('saveLayer')));
+  on('choosePatch', () => input.click());
+  on('selectPatch', () => input.click());
+  let nonce = 0;
+  input.onchange = async () => {
+    const f = input.files[0],
+      run = ++nonce;
+    file = null;
+    apply.disabled = true;
+    if (!f) return;
+    input.value = '';
+    newPart.hidden = true;
+    show('selectPatch', true);
+    status.textContent = '等待选择';
+    if (f.size > 30 * 1024 * 1024) {
+      notice.textContent = '请使用小于 30 MB 的 PNG。';
+      return;
+    }
+    const url = URL.createObjectURL(f);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      if (run !== nonce || !input.isConnected) return;
+      const full = img.naturalWidth === version.width && img.naturalHeight === version.height;
+      if (!full && (img.naturalWidth !== w || img.naturalHeight !== h))
+        throw Error('尺寸不一致，请使用当前部件大小或完整画布。');
+      const c = document.createElement('canvas');
+      const s = Math.min(1, 560 / w, 420 / h);
+      c.width = Math.max(1, Math.round(w * s));
+      c.height = Math.max(1, Math.round(h * s));
+      c.getContext('2d').drawImage(img, full ? x : 0, full ? y : 0, w, h, 0, 0, c.width, c.height);
+      newPart.src = c.toDataURL();
+      newPart.hidden = false;
+      show('selectPatch', false);
+      status.textContent = f.name;
+      notice.textContent = '请核对轮廓与位置。应用后，本机将保存新的模型、部件和 PSD。';
+      file = f;
+      apply.disabled = false;
+    } catch (e) {
+      if (run === nonce) notice.textContent = e.message || '无法读入 PNG。';
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  async function update(restore) {
+    if ((!restore && !file) || isSending || job !== version) return;
+    const buttons = all('button', $('content'));
+    buttons.forEach((b) => (b.disabled = true));
+    isSending = true;
+    try {
+      const response = await request(
+        base(version) + (restore ? '/restore/' : '/layer/') + id,
+        restore ? { restore: true } : file,
+      );
+      if (job !== version) return;
+      closeSheet();
+      await openJob(version.id, response);
+    } catch (e) {
+      notice.textContent = e.message;
+    } finally {
+      isSending = false;
+      buttons.forEach((b) => (b.disabled = false));
+      apply.disabled = !file;
+    }
+  }
+  on('applyPatch', () => update(false));
+  on('restorePart', () => update(true));
 }
 function versionsDialog() {
   const j = job;
@@ -2291,7 +2690,10 @@ addEventListener('keydown', (e) => {
   if (k === 'm') selectTool(tool === 'mesh' ? 'live' : 'mesh');
   if (k === 'b') $('compare').click();
   if (k === 'l') $('repeat').click();
-  if (k >= '1' && k <= '5') changeExpression(Object.keys(faces)[+k - 1]);
+  if (k >= '1' && k <= '9') {
+    const key = [...expressions.keys()][+k - 1];
+    if (key !== undefined) changeExpression(key);
+  }
 });
 addEventListener('dragover', (e) => {
   e.preventDefault();
@@ -2345,12 +2747,15 @@ async function start() {
     const [suggested, room] = location.hash.slice(1).split('/');
     const first = state.projects.some((j) => j.id === suggested)
       ? suggested
-      : state.example
-        ? 'example'
-        : state.projects[0]?.id;
+      : (state.projects.find((q) => q.engine === 'authored' && q.status === 'done')?.id ??
+        (state.example ? 'example' : state.projects[0]?.id));
     if (first) {
       await openJob(first);
-      if (scene && room === 'live' && first === suggested) setTimeout(() => $('openStage').click(), 0);
+      if (scene && ['live', 'intro'].includes(room) && first === suggested)
+        setTimeout(() => {
+          $('openStage').click();
+          if (room === 'intro') document.querySelector('button[data-shot="intro"]')?.click();
+        }, 0);
     } else {
       show('timeline', false);
       show('splash', true);

@@ -78,4 +78,42 @@ NAMES = {
     "closed": "闭眼线",
     "mouth": "说话口型",
 }
-TIERS = {"base": ("map", "body", "back", "face"), "fine": tuple(PROMPTS)}
+# The optional pass uses the very same original canvas, never a chain of
+# regenerated portraits. A bad auxiliary layer must not move a landmark.
+FINE = tuple(PROMPTS)
+DETAIL = ("fabric", "lining", "pupils", "whites", "happy", "ornament")
+PROMPTS.update(
+    fabric=ALIGN
+    + """Create a pixel-aligned FLAT class mask of the VISIBLE clothing regions. EXACTLY solid hues on a black or transparent background. No contour lines, no seams inside one colour, no shading and no legend. Preserve these visible silhouettes with all holes:
+#FF0000 pure red = the large bow or necktie on the chest, including its hanging ribbon tails. No jewels.
+#00FF00 pure green = jewelry on the chest and neck: pendants, chain and the jewel in the center of the chest bow. No choker cloth. No bracelets.
+#0000FF pure blue = the separate long flowing, trailing outer cape, veil, fabric train or over-the-shoulder frills which hang OUTSIDE the torso and behind the arms, including translucent edging. Do not include ordinary fitted sleeves.
+#FF00FF magenta = skirt fabric below the waist including the waistband and hanging dress trim. No legs, pants, or hosiery.
+#FFFFFF white = the remaining opaque main body, arms, hands, legs and clothing including collar and plain choker.
+#000000 black = entire head, hair, face, hair accessories, ears, tail, and empty space. Use no other colors. If an item is absent omit that color. This is a technical color key. Draw only visible pixels, not the overlaps.""",
+    lining=ALIGN
+    + PLATE
+    + """Keep the original clean dressed body including neck, collar, choker fabric, torso, fitted sleeves, skirt, arms, hands and legs in EXACTLY the original pose. Repair the missing fabric, trim and shading under the necktie, chest bow, jewelry, collar pendants, trailing shoulder veils and floating cape. Remove ONLY these accessories, flowing veil or cape, chest bow and jewelry from the base clothing. Remove all head, face and all hair. Keep the original fully-dressed clothing intact, simply reconstruct the base fabric beneath the accessories. Complete the top of the neck under the chin with natural skin shading, no chin line. Preserve the original location and size.""",
+    pupils=ALIGN
+    + PLATE
+    + """Only the two painted IRIS DISCS with pupils and both original catchlights, including the small upper portion hidden by the upper lash. Restore complete ROUNDED discs to look natural when moved behind a lid. Preserve the EXACT iris colors separately for each eye, especially heterochromia. Two small discs in the exact locations and scale of the original pupils, not a close-up. Exclude eyelashes, sclera, lids, makeup, eyebrows and skin.""",
+    whites=ALIGN
+    + PLATE
+    + """Only the two open eye whites (sclera) plus the original upper/lower ink lash line, corners and slight cast shadow across the whites. Inpaint the missing whites precisely beneath both pupils. No irises, pupils, colored discs, catchlights, eyelids outside the eye outline, eyebrows, skin or hair. Match each original full eye outline and the original corners in position and size.""",
+    happy=ALIGN
+    + PLATE
+    + """Two tiny happy curved CLOSED smiling eye lashes in place of the original eyes. A relaxed joyful upward arc on each side, highest in the middle, soft thicker outer corners, original lash style and colors. Same location, corners and width as the source eyes. Only two smiling closed lash lines, no whites, pupils, eyebrows, hair, face or surrounding skin. Not a close-up.""",
+    ornament=ALIGN
+    + PLATE
+    + """Precisely extract the original HEAD ORNAMENTS ONLY including any hairpin, bow in hair, dangling hair ornament, hanging bell tassels or butterfly accessory and their fine chains. Keep their exact silhouette. Complete missing paint under loose hair. Remove hair, eyes, horns, ears, head and clothing. Do NOT add a new accessory if there is none. Preserve full empty canvas and original location.""",
+)
+NAMES.update(
+    fabric="领结、首饰和衣摆分区",
+    lining="饰物下方的衣料补画",
+    pupils="完整虹膜与高光",
+    whites="眼白与睫线补全",
+    happy="笑眼闭合差分",
+    ornament="头饰与挂件",
+)
+TIERS = {"base": ("map", "body", "back", "face"), "fine": FINE, "pro": FINE + DETAIL}
+MULTI = ("map", "decompose", "closed", "mouth") + DETAIL

@@ -12,12 +12,14 @@ from atelier.prompts import PROMPTS
 class Contracts(unittest.TestCase):
     def test_limits(self):
         for name, counts in [
-            ("local", [0, 0]),
-            ("zzai", [2, 4]),
-            ("rh", [4, 8]),
-            ("workbench", [4, 8]),
+            ("local", [0, 0, 0]),
+            ("flow", [0, 0, 0]),
+            ("gemini", [2, 4, 10]),
+            ("zzai", [2, 4, 10]),
+            ("rh", [4, 8, 14]),
+            ("workbench", [4, 8, 14]),
         ]:
-            self.assertEqual([p.limit(name, k) for k in ("base", "fine")], counts)
+            self.assertEqual([p.limit(name, k) for k in ("base", "fine", "pro")], counts)
         with self.assertRaises(p.CloudError):
             p.limit("rh", "unexpected")
 

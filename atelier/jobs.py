@@ -13,11 +13,11 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
+from . import google_nb3
 from .export import output, read, safe_title
 from .layers import separate
-from . import google_nb3
 from .locking import Lease
-from .prompts import NAMES, PROMPTS, TIERS
+from .prompts import DETAIL, MULTI, NAMES, PROMPTS, TIERS
 from .providers import (
     CloudError,
     Declined,
@@ -49,7 +49,16 @@ DEFAULT_HOME = (
 )
 ACTIVE = {"wait", "starting", "input", "cloud", "separate", "rig", "export", "verify"}
 VISIBLE = {"local", "rh", "zzai", "workbench", "gemini", "flow"}
-LIMITS = {"turn": (0.2, 1.15), "flow": (0, 1.42), "breath": (0, 1.35), "open": (0.45, 1.45)}
+LIMITS = {
+    "turn": (0.2, 1.15),
+    "flow": (0, 1.42),
+    "breath": (0, 1.35),
+    "open": (0.45, 1.45),
+    "gaze": (0.36, 1.34),
+    "pace": (0.64, 1.32),
+    "lag": (0.56, 1.42),
+    "steady": (0.54, 1.69),
+}
 
 
 def atomic(path, data):
@@ -79,15 +88,15 @@ def state_for(data, code):
     return data["tasks"].setdefault(code, {"state": "waiting", "id": None, "cost": None})
 
 
-def clean_keyed(a):
+def clean_keyed(a, plate=False):
     # ZZAI image editing does not accept a background field. The prompt requests
     # an explicit key colour when manufacturing a replacement lash or mouth.
-    if np.mean(a[..., 3] < 60) > 0.64:
+    if np.mean(a[..., 3] < 60) > (0.018 if plate else 0.64):
         return a
     r, g, b = [q.astype("float32") for q in cv.split(a[:, :, :3])]
     chroma = g - np.maximum(r, b)
     m = np.clip((105 - chroma) / 94, 0, 1)
-    if np.mean(m < 0.5) < 0.65:
+    if np.mean(m < 0.5) < (0.05 if plate else 0.65):
         raise NeedReview("表情部件没有透明区域，已保留可用素材。")
     a[..., 3] = np.uint8(m * 255)
     a[..., 1] = np.uint8(np.minimum(g, np.maximum(r, b) + 8))
@@ -252,6 +261,9 @@ class Manager:
                 and job["status"] not in ("done", "ready")
             ):
                 kind = job["operation"]
+            if job.get("authored"):
+                if kind != "rebuild" or values.get("manual"):
+                    raise NeedReview("专属工程已完成五官定位，可调整动作并在本地重绑。")
             if kind == "start":
                 if job["engine"] is not None:
                     raise NeedReview("该立绘已经开始过。请使用继续任务，避免重复计费。")
@@ -270,7 +282,7 @@ class Manager:
             elif kind == "resume":
                 if job["engine"] is None or job["status"] in ("done", "ready"):
                     raise NeedReview("这个项目没有可恢复的任务。")
-            elif kind == "rebuild" and not job.get("generation"):
+            elif kind == "rebuild" and not job.get("generation") and not job.get("authored"):
                 raise NeedReview("请先完成一轮制作。")
             elif kind == "salvage" and job["status"] == "done":
                 raise NeedReview("此项目已经完成，需要调整时请重新绑定。")
@@ -309,6 +321,12 @@ class Manager:
                     ):
                         raise NeedReview("定位点超出画布。")
                 job["manual"] = points
+            if "_layer" in values:
+                if kind != "rebuild" or job.get("authored"):
+                    raise NeedReview("只有自动工程的本地重绑可替换图层。")
+                from .retouch import stage
+
+                stage(self.path(key), job, values["_layer"])
             if kind == "resume" and values.get("task"):
                 if job["engine"] not in ("rh", "zzai"):
                     raise NeedReview("只有 RH 和 ZZAI 直连通道能用任务号接回。")
@@ -380,67 +398,89 @@ class Manager:
             with self.slot:
                 cancelled()
                 emit("input", "准备透明画稿与画布", 0.028)
-                src = rgba(folder / "portrait.png")
-                aligned, ratio, rect = canvas(src)
-                source = folder / "upload.png"
-                if not source.is_file():
-                    save(source, aligned)
-                plates = folder / "plates"
-                plates.mkdir(exist_ok=True)
-
-                def accept(name, data):
-                    if name == "ground":
-                        return
-                    if name not in PROMPTS:
-                        raise NeedReview("未知部件名。")
-                    a = align_output(rgba(data, limit=None), aligned.shape, rect, name == "map")
-                    if name == "map":
-                        al, labels, lm, meta = analyze(src, {"map": a}, j["manual"], True)
-                        j.update(
-                            landmarks=lm.as_json(),
-                            warnings=meta["warnings"],
-                            agreement=meta["agreement"],
-                        )
-                        save(folder / "region.png", np.dstack((PALETTE[labels], al)))
-                        if lm.certainty < 0.35 and not j["manual"]:
-                            raise NeedReview("没有定位到清晰双眼，已暂停余下请求。请手动校准后继续。")
-                    elif name in ("mouth", "closed") and j["engine"] == "zzai":
-                        a = clean_keyed(a)
-                    save(plates / (name + ".png"), a)
-
-                if kind in ("start", "resume") and j["engine"] != "local":
-                    args = (j, source, ratio, plates, accept, emit, cancelled, stop)
-                    if j["engine"] == "workbench":
-                        self.from_workbench(*args)
-                    elif j["engine"] == "gemini":
-                        self.from_google(*args, self._gemini(secret))
-                    elif j["engine"] == "flow":
-                        from .flow import assemble
-
-                        assemble(folder, j, src, aligned, rect, accept, emit)
-                    else:
-                        self.from_direct(*args, self._client(j["engine"], secret))
-                if j["engine"] == "local":
-                    extra = {}
-                else:
-                    extra = {
-                        f.stem: rgba(f, limit=None) for f in plates.glob("*.png") if f.stem in PROMPTS
-                    }
-                    if "map" not in extra:
-                        raise NeedReview("缺少分区图，不能把它标作云端模型。")
-                emit("separate", "重建遮挡区域，分离双眼、嘴唇与发束", 0.619)
-                stack = separate(src, extra, j["manual"], strict=bool(extra))
-                if j.get("flowMap") == "inferred":
-                    stack.report["warnings"].append(
-                        "Flow 图层已按透明度和原色估算分区。独立手指、耳朵与尾巴需额外的 map.png。"
-                    )
-                j["warnings"] = stack.report["warnings"]
-                j["landmarks"] = stack.m.as_json()
                 target = int(j["generation"]) + 1
                 while (folder / f"v{target}").exists():
                     target += 1
                 dest = folder / f"v{target}"
-                report = output(stack, j["title"], key, j["adjust"], dest, emit)
+                if j.get("authored"):
+                    from .calibrate import calibrate
+
+                    report = calibrate(folder, j["title"], j["adjust"], dest, emit)
+                else:
+                    src = rgba(folder / "portrait.png")
+                    aligned, ratio, rect = canvas(src)
+                    source = folder / "upload.png"
+                    if not source.is_file():
+                        save(source, aligned)
+                    plates = folder / "plates"
+                    plates.mkdir(exist_ok=True)
+
+                    def accept(name, data):
+                        if name == "ground":
+                            return
+                        if name not in PROMPTS:
+                            raise NeedReview("未知部件名。")
+                        a = align_output(
+                            rgba(data, limit=None, optional=name in DETAIL),
+                            aligned.shape,
+                            rect,
+                            name in ("map", "fabric"),
+                        )
+                        if name == "map":
+                            al, labels, lm, meta = analyze(src, {"map": a}, j["manual"], True)
+                            j.update(
+                                landmarks=lm.as_json(),
+                                warnings=meta["warnings"],
+                                agreement=meta["agreement"],
+                            )
+                            save(folder / "region.png", np.dstack((PALETTE[labels], al)))
+                            if lm.certainty < 0.35 and not j["manual"]:
+                                raise NeedReview(
+                                    "没有定位到清晰双眼，已暂停余下请求。请手动校准后继续。"
+                                )
+                        elif (
+                            name not in ("fabric", "map")
+                            and name in ("mouth", "closed", *DETAIL)
+                            and j["engine"] == "zzai"
+                        ):
+                            a = clean_keyed(a, name in DETAIL)
+                        save(plates / (name + ".png"), a)
+
+                    if kind in ("start", "resume") and j["engine"] != "local":
+                        args = (j, source, ratio, plates, accept, emit, cancelled, stop)
+                        if j["engine"] == "workbench":
+                            self.from_workbench(*args)
+                        elif j["engine"] == "gemini":
+                            self.from_google(*args, self._gemini(secret))
+                        elif j["engine"] == "flow":
+                            from .flow import assemble
+
+                            assemble(folder, j, src, aligned, rect, accept, emit)
+                        else:
+                            self.from_direct(*args, self._client(j["engine"], secret))
+                    if j["engine"] == "local":
+                        extra = {}
+                    else:
+                        extra = {
+                            f.stem: rgba(f, limit=None, optional=f.stem in DETAIL)
+                            for f in plates.glob("*.png")
+                            if f.stem in PROMPTS
+                        }
+                        if "map" not in extra:
+                            raise NeedReview("缺少分区图，不能把它标作云端模型。")
+                    emit("separate", "重建遮挡区域，分离双眼、嘴唇与发束", 0.619)
+                    stack = separate(src, extra, j["manual"], strict=bool(extra))
+                    if j.get("corrections"):
+                        from .retouch import apply
+
+                        apply(folder, j, stack)
+                    if j.get("flowMap") == "inferred":
+                        stack.report["warnings"].append(
+                            "Flow 图层已按透明度和原色估算分区。独立手指、耳朵与尾巴需额外的 map.png。"
+                        )
+                    j["warnings"] = stack.report["warnings"]
+                    j["landmarks"] = stack.m.as_json()
+                    report = output(stack, j["title"], key, j["adjust"], dest, emit)
                 j.update(
                     status="done",
                     phase="done",
@@ -542,8 +582,8 @@ class Manager:
                 ].get(k):
                     raise CloudError("本机保存的 Google 图层不完整，已阻止再次扣费。")
                 if k != "map":
-                    im = rgba(file, limit=None)
-                    if np.mean(im[..., 3] < 64) < 0.018:
+                    im = rgba(file, limit=None, optional=k in DETAIL)
+                    if k != "fabric" and np.mean(im[..., 3] < 64) < 0.018:
                         raise NeedReview("Google 返回的前景缺少透明通道，后续任务已停。")
                 accept(k, file)
             step.update(state="completed")
@@ -646,11 +686,7 @@ class Manager:
     def from_direct(self, j, source, ratio, plates, accept, emit, check, stop, client):
         from .providers import ZZ_PARTS
 
-        names = (
-            TIERS[j["tier"]]
-            if j["engine"] == "rh"
-            else ("map", "decompose") + (("closed", "mouth") if j["tier"] == "fine" else ())
-        )
+        names = TIERS[j["tier"]] if j["engine"] == "rh" else MULTI[: limit("zzai", j["tier"])]
         if len(names) != j["cap"]:
             raise CloudError("当前版本的任务计划有变化，请先检查项目。")
         token = None

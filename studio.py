@@ -74,13 +74,22 @@ def main():
                 choices=("local", "workbench", "rh", "zzai", "gemini", "flow"),
                 default="local",
             )
-            p.add_argument("--tier", choices=("base", "fine"), default="fine")
+            p.add_argument("--tier", choices=("base", "fine", "pro"), default="fine")
             p.add_argument("--resolution", choices=("1K", "2K"), default="1K")
         else:
             p.add_argument("id")
         if name in ("build", "resume"):
             p.add_argument("--layers", type=Path, help="仅 Flow，含全画布 PNG 的文件夹或 ZIP")
             p.add_argument("--allow", type=int, help="本项目同意提交的任务数上限")
+        if name == "rebuild":
+            edit = p.add_mutually_exclusive_group()
+            edit.add_argument(
+                "--replace-layer",
+                nargs=2,
+                metavar=("ID", "PNG"),
+                help="只替换指定自动部件，保持原尺寸和位置",
+            )
+            edit.add_argument("--restore-layer", metavar="ID", help="恢复原始部件")
         if name == "resume":
             p.add_argument("--task-id", help="只用于接回不确定的直连任务")
         p.add_argument("--out", type=Path)
@@ -158,6 +167,18 @@ def main():
         doc = manager.load(args.id)
         service = doc.get("engine")
         cap = doc.get("cap", 0)
+    if args.action == "rebuild" and (args.replace_layer or args.restore_layer):
+        if args.replace_layer:
+            from atelier.vision import MAX_BYTES
+
+            ident, file = args.replace_layer
+            path = Path(file)
+            if not path.is_file() or path.stat().st_size > MAX_BYTES:
+                raise NeedReview("请指定有效的 PNG 部件路径。")
+            data = path.read_bytes()
+        else:
+            ident, data = args.restore_layer, None
+        vals["_layer"] = (doc["generation"], ident, data)
     local_retry = doc and doc.get("operation") in ("rebuild", "salvage")
     if args.action in ("build", "resume") and service not in ("local", "flow") and not local_retry:
         if not cap or args.allow != cap:

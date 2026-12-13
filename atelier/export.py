@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 from . import VERSION
-from .performance import expressions, motions, physics, vtube
+from .performance import expressions, motions, opening, physics, vtube
 from .psd import save_psd
 from .rig import Binding
 from .vision import PALETTE, save
@@ -185,9 +185,9 @@ def output(stack, title, uid, options, dest, emit=None):
     emit("rig", "生成形变器和面部关键形", 0.70)
     binding = Binding(stack, options)
     axes = {a.key: a for a in binding.axes}
-    motion_set = motions(axes)
+    motion_set = motions(axes, binding.adjust)
     express = expressions(axes)
-    physics_data = physics(axes)
+    physics_data = physics(axes, binding.adjust)
     buf = binding.binary()
     report = check_binary(buf, (len(stack.data), len(binding.warps), len(stack.data), len(axes)))
     (folder / (stem + ".moc3")).write_bytes(buf)
@@ -239,8 +239,8 @@ def output(stack, title, uid, options, dest, emit=None):
     )
     emit("export", "打包图集、动作和两套 VTS 预设", 0.82)
     vfile = stem + ".vtube.json"
-    mic = vtube(stem, title, digest, axes, False)
-    camera = vtube(stem, title, digest, axes, True)
+    mic = vtube(stem, title, digest, axes, False, binding.adjust)
+    camera = vtube(stem, title, digest, axes, True, binding.adjust)
     dump(folder / vfile, mic)
     files = list(folder.rglob("*"))
     for key, preset in [("mic", mic), ("camera", camera)]:
@@ -273,7 +273,7 @@ def output(stack, title, uid, options, dest, emit=None):
     save(dest / "map.png", np.dstack((PALETTE[stack.labels], stack.alpha)))
     pack(dest / "parts.zip", art, list(art.rglob("*")), stem + "_parts")
     render = preview(binding, textures)
-    render.update(motions=motion_set, expressions=express)
+    render.update(motions=motion_set, expressions=express, opening=opening(axes))
     (dest / "preview.json.gz").write_bytes(
         gzip.compress(
             json.dumps(render, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(

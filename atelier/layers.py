@@ -16,14 +16,14 @@ from .vision import (
     BACK,
     BODY,
     BROW,
-    EYE,
     EAR,
-    HAND,
-    TAIL,
+    EYE,
     FACE,
     FRONT,
+    HAND,
     LIP,
     PIN,
+    TAIL,
     NeedReview,
     analyze,
     box,
@@ -465,6 +465,7 @@ def cut(stack):
     if face.sum() < d * d * 0.18:
         raise NeedReview("眼睛附近没有足够的脸部像素。请检查定位。")
     arms = keep(((l == ARM) | (l == HAND)) & body, max(15, int(0.02 * d * d)))
+    from . import detail
     from .hands import find_palms
 
     palms = find_palms(s, arms) if "map" in s.extra else {}
@@ -563,6 +564,8 @@ def cut(stack):
             lower = (arms | torso) & (Y > M.jaw - 0.045 * d) & ~back
             ba[lower] = u8(ba[lower] * smooth_weight(far[lower] - 0.079 * d, 0.153 * d))
             ba[(l == HAND) & (far > 0.06 * d)] = 0
+            if "fabric" in s.extra and s.report["plates"]["back"].get("overlap", 0) > 0.78:
+                detail.under_hair(s, br, ba, back, rear, front, arms, face, torso, tail, ear)
         s.image(
             "Back",
             "后发 · 补全内层",
@@ -572,6 +575,7 @@ def cut(stack):
             paint="repaired" if used else "original",
             restored=used,
         )
+    apparel = []
     if torso.any():
         inner = (front | face | pin | arms) & (Y > M.ey + 0.19 * d)
         br, ba, used = s.paint(torso, inner, bp, round(0.11 * d))
@@ -672,6 +676,7 @@ def cut(stack):
                     ba[region] = 0
         # The plate can contain a few disconnected flecks at the cuff.
         ba[~grow(keep(ba > 18, max(6, int(0.019 * d * d))), 1)] = 0
+        apparel = detail.cloth(s, br, ba, torso, arms) or []
         s.image(
             "Body",
             "颈部与躯干",
@@ -681,6 +686,12 @@ def cut(stack):
             paint="repaired" if used else "original",
             restored=used,
         )
+    if s.data and s.data[-1].role == "body":
+        # The garment is in front of the lining, behind the forearms.
+        start = len(s.data) - 1
+        while start and s.data[start - 1].role in ("skirt", "veil"):
+            start -= 1
+        s.data.insert(start, s.data.pop())
     for side, text, mask in [("R", "画面左", X < M.center), ("L", "画面右", X >= M.center)]:
         arm = arms & mask
         if not arm.any():
@@ -749,6 +760,7 @@ def cut(stack):
             paint="repaired" if used else "original",
             restored=used,
         )
+    s.data.extend(apparel)
     # A clean face extends behind strands. The contour at the lower jaw must
     # remain a hard edge, so do not feather it into the neck.
     fr, fa, used = s.paint(face, (front | pin) & forehead, face_plate, round(0.1 * d))
@@ -918,6 +930,7 @@ def cut(stack):
             if (mark & (front | pin | (l == EYE))).any():
                 continue
             fr[mark] = s.rgb[mark]
+    nose = detail.nose(s, fr, fa)
     s.image(
         "Face",
         "面部 · 素面与补绘",
@@ -927,6 +940,9 @@ def cut(stack):
         paint="repaired" if used else "original",
         restored=used,
     )
+    if nose:
+        s.add("Nose", "鼻尖 · 受光", "nose", *nose)
+    detail.occlusion(s, front, fa)
     # A subtle cheek tint is separately controllable and defaults to invisible.
     blush = np.zeros_like(alpha)
     for e in (M.left, M.right):
@@ -943,7 +959,8 @@ def cut(stack):
         paint="procedural",
     )
     for side, e, eye_mask, ink in eyes:
-        separate_eyes(s, ink, e, side, eye_mask)
+        if not detail.detailed_eye(s, e, side, eye_mask):
+            separate_eyes(s, ink, e, side, eye_mask)
         closed = feature_crop(s.extra.get("closed"), e, side, round(M.center))
         if closed:
             tile, (x0, y0, w0, h0) = closed
@@ -968,7 +985,10 @@ def cut(stack):
             side,
             paint=tag,
         )
+        detail.smile_lid(s, e, side)
     for side, mask in brows:
+        if fp is not None and detail.brow_layer(s, side, mask):
+            continue
         s.image(
             "Brow" + side,
             ("左" if side == "R" else "右") + " · 眉形",
@@ -995,7 +1015,10 @@ def cut(stack):
         ink = np.percentile(lipcolors, 3, axis=0)
         tile = talking(ww, hh, np.minimum(ink, [141, 70, 79]))
         tag = "procedural"
-    s.add("Mouth", "开口 · 口腔与舌", "mouth", lip.x - ww / 2, lip.y - hh * 0.355, tile, paint=tag)
+    if not detail.mouth_parts(s, tile, lip.x - ww / 2, lip.y - hh * 0.355, tag):
+        s.add(
+            "Mouth", "开口 · 口腔与舌", "mouth", lip.x - ww / 2, lip.y - hh * 0.355, tile, paint=tag
+        )
     # Relative motion vanishes at the locks' root. A few covered texels at the
     # boundary keep the silhouette continuous when the character turns.
     if front.any():
@@ -1015,6 +1038,7 @@ def cut(stack):
             crossing = grow(l == BROW, 1) & (fp[..., 3] > 152) & grow(front, 0.052 * d) & ~pin
             hairRGB[crossing] = fp[crossing, :3]
             hairAlpha[crossing] = fp[crossing, 3]
+        hairRGB, hairAlpha = detail.front_plate(s, fp, hairRGB, hairAlpha, front, pin, arms)
         separate = ((Y > M.ey - 0.045 * d) & (abs(u) > 0.58)) | (Y > M.ey + 0.48 * d)
         # A small overlapping strip where the upper lock meets the crown.
         overlap = (Y <= M.ey + 0.052 * d) | ((abs(u) < 0.638) & (Y < M.ey + 0.58 * d))
@@ -1046,9 +1070,7 @@ def cut(stack):
         for side, title, half in [("R", "左", X < M.center), ("L", "右", X >= M.center)]:
             m = pin & half
             if m.sum() > 7:
-                s.image(
-                    "Pin" + side, title + "侧 · 发饰", "pin", s.rgb, np.where(m, s.alpha, 0), side
-                )
+                detail.ornament(s, side, s.rgb, m)
     for side, name, p, hr, ha in palm_layers:
         if ha.any():
             s.image(

@@ -19,7 +19,9 @@
     [7.99, 10.13, '今天也请多多关照啦。'],
   ];
   const backdrops = { sakura: '/ui/media/sakura.jpg', swan: '/ui/media/swan.jpg' };
-  const colours = { green: '#00ff00', cream: '#f0eae5' };
+  const colours = { sky: '#283467', green: '#00ff00', cream: '#f0eae5' };
+  let storedVoice = null,
+    initialRoom = null;
   let lastView = '',
     snapshot = false,
     freshBadges = true,
@@ -94,7 +96,12 @@
     for (const el of all('[data-shot],#avGain,#avGesture,#avShot')) el.disabled = recording;
     $('avRecord').classList.toggle('recording', recording);
     $('avRecord').querySelector('span').textContent = recording ? '取消导出' : '导出视频';
-    $('avReset').hidden = script && !!buffer;
+    const intro = shot === 'intro';
+    $('avReset').hidden = intro || (script && !!buffer);
+    for (const id of ['avVoice', 'avMotion', 'avGesture', 'avGain']) if (intro) $(id).disabled = true;
+    $('avPlay').setAttribute('aria-label', source ? '暂停' : intro ? '播放拆件开场' : '播放试音');
+    pane.classList.toggle('inIntro', intro);
+    seek.setAttribute('aria-label', intro ? '开场进度' : '台词进度');
   }
   function halt(reset = false) {
     hold = reset ? 0 : position();
@@ -225,7 +232,11 @@
       b = s * image.naturalHeight;
     ctx.drawImage(image, x + (w - a) * 0.5, y + (h - b) * 0.5, a, b);
   }
-  function drawSet(w, h) {
+  function drawSet(w, h, t = 0) {
+    if (room === 'sky') {
+      AtelierOpening.stage(ctx, w, h, t);
+      return;
+    }
     if (back) poster(back, 0, 0, w, h);
     else {
       ctx.fillStyle = colours[room] || '#211d28';
@@ -249,6 +260,7 @@
     let scale = Math.min((0.945 * h) / Math.max(1, crop - top), w / (mode === 'compare' ? 8.1 : 4.1) / d);
     if (mode === 'compare') {
       scale *= 0.875;
+      if (scene.authored && scene.motions.Wave) scale = Math.min(scale, (w * 0.242) / (cx + 1.03 * d));
       // Keep an upright palm inside each half, including at the wave apex.
       for (const part of scene.layers) {
         if (part.role !== 'hand' || !part.details?.raised) continue;
@@ -283,6 +295,41 @@
     ctx.fillStyle = '#fff8f1';
     ctx.fillText(text, x, y);
   }
+  function grab(w, h) {
+    if (!snapshot) return;
+    snapshot = false;
+    const file = filename(shot === 'intro' ? 'opening.png' : 'frame.png');
+    video.toBlob((x) => {
+      if (x) saveAs(x, file);
+    }, 'image/png');
+  }
+  function introFrame(t, w, h) {
+    const { values, view, project, opacity } = AtelierOpening.compose(scene, w, h, t);
+    const flat = recording || snapshot;
+    drawSet(w, h, t);
+    layer.style.clipPath = '';
+    const plate = $('source');
+    const a = plate.naturalWidth ? opacity : 1;
+    if (a < 1 && plate.naturalWidth) {
+      ctx.save();
+      ctx.globalAlpha = clamp(1 - a * a);
+      ctx.drawImage(plate, view.x, view.y, scene.width * view.scale, scene.height * view.scale);
+      ctx.restore();
+    }
+    layer.style.opacity = flat ? '0' : String(a);
+    if (a > 0) {
+      painter.draw(values, view, project);
+      if (flat) {
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.drawImage(layer, 0, 0, w, h);
+        ctx.restore();
+      }
+    }
+    if (flat && !recording) layer.style.opacity = '0';
+    lastView = '';
+    grab(w, h);
+  }
   function programme(t, now) {
     const w = video.width,
       h = video.height;
@@ -290,6 +337,11 @@
       layer.width = w;
       layer.height = h;
     }
+    if (shot === 'intro') {
+      introFrame(t, w, h);
+      return;
+    }
+    layer.style.opacity = '';
     const idling = !recording && !source && !browsing && (!hold || hold >= track?.duration);
     let params;
     if (idling || !track) {
@@ -347,13 +399,7 @@
       badge('实时绑定', w * 0.568, h * 0.07, w);
       freshBadges = false;
     }
-    if (snapshot) {
-      snapshot = false;
-      const file = filename('frame.png');
-      video.toBlob((x) => {
-        if (x) saveAs(x, file);
-      }, 'image/png');
-    }
+    grab(w, h);
   }
   function showWave(t) {
     if (!track) return;
@@ -382,7 +428,20 @@
     $('avClock').textContent = time;
     seek.setAttribute('aria-valuetext', time);
     const line = script ? captions.find(([a, b]) => a <= t && t <= b) : null;
-    label.textContent = line ? '示范台词　' + line[2] : userFile;
+    label.textContent =
+      shot === 'intro'
+        ? t < 1.32
+          ? '01　原始立绘'
+          : t < 3.36
+            ? '02　分层展开'
+            : t < 4.61
+              ? '03　回到绑定位置'
+              : t < 6.53
+                ? '04　回眸与单眨眼'
+                : '05　右下角开播'
+        : line
+          ? '示范台词　' + line[2]
+          : userFile;
   }
   function tick(now) {
     if (!pane.open) return;
@@ -396,7 +455,7 @@
     }
     try {
       const t = position();
-      const stopped = !source && track && hold > 0 && hold < track.duration;
+      const stopped = !source && track && (shot === 'intro' || (hold > 0 && hold < track.duration));
       const key =
         stopped && !fade && !recording && !snapshot
           ? [t, amount, auto, room, shot, lastView].join(':')
@@ -452,7 +511,7 @@
         ownTask,
       );
       if (ownTask.cancelled || !pane.open || task !== ownTask) return;
-      clipFile = { id, data, name: filename('audition.webm') };
+      clipFile = { id, data, name: filename(shot === 'intro' ? 'opening.webm' : 'audition.webm') };
       notice('导出完成。点击右上角「保存录像」下载。', 6);
     } catch (e) {
       if (pane.open && task === ownTask)
@@ -514,7 +573,7 @@
     shot = 'talk';
     for (const b of all('[data-shot]')) b.setAttribute('aria-pressed', String(b.dataset.shot === shot));
     notice('', 0);
-    imageFor(job.title.includes('霜翎') ? 'swan' : 'sakura');
+    imageFor(scene.authored ? 'sky' : 'sakura');
     loadSound(null);
     frameID = requestAnimationFrame(tick);
   }
@@ -523,7 +582,9 @@
     ++tokenRoom;
     cancelAnimationFrame(frameID);
     layer.style.clipPath = '';
+    layer.style.opacity = '';
     layer.style.visibility = '';
+    storedVoice = initialRoom = null;
     layer.hidden = layerWasHidden;
     $('stage').insertBefore(layer, $('source'));
     cancelExport();
@@ -618,12 +679,51 @@
     },
     'input',
   );
-  for (const button of all('[data-shot]')) {
-    button.onclick = () => {
-      shot = button.dataset.shot;
-      for (const b of all('[data-shot]')) b.setAttribute('aria-pressed', String(b === button));
-    };
+  function selectShot(next, playNow) {
+    if (recording || next === shot) return;
+    const was = shot;
+    if (next === 'intro' || was === 'intro') {
+      const at = position();
+      halt(true);
+      ++work;
+      browsing = false;
+      previousValues = null;
+      stamp = fade = 0;
+      if (next === 'intro') {
+        storedVoice = track && buffer ? { track, buffer, script, userFile, at } : null;
+        initialRoom = room;
+        if (room !== 'green' && room !== 'custom') imageFor('sky');
+        buffer = AtelierOpening.score(audioContext());
+        track = VoiceStage.analyse(buffer);
+        script = false;
+        userFile = '拆件开场 · 8 秒';
+      } else {
+        layer.style.opacity = '';
+        if (initialRoom && room === 'sky') imageFor(initialRoom);
+        if (storedVoice) {
+          ({ track, buffer, script, userFile } = storedVoice);
+          hold = storedVoice.at;
+        } else {
+          track = buffer = null;
+          hold = 0;
+        }
+        storedVoice = initialRoom = null;
+      }
+    }
+    shot = next;
+    history.replaceState(null, '', '#' + activeId + (shot === 'intro' ? '/intro' : '/live'));
+    lastView = stable = '';
+    for (const b of all('[data-shot]')) b.setAttribute('aria-pressed', String(b.dataset.shot === shot));
+    if (!track && was === 'intro') loadSound(null);
+    controls();
+    if (next === 'intro') {
+      showWave(0);
+      if (playNow) playClip(true).catch(() => notice('点击播放观看拆件开场。'));
+      else notice('点击播放观看 8 秒开场，可拖动时间线逐帧查看。', 5);
+    }
   }
+  for (const button of all('[data-shot]'))
+    button.onclick = (e) => selectShot(button.dataset.shot, e.isTrusted);
   let resume = false;
   on(
     'avSeek',
@@ -664,8 +764,10 @@
     e.stopPropagation();
     if (recording) return;
     const file = e.dataTransfer.files[0];
-    if (file?.type.startsWith('audio/')) loadSound(file);
-    else if (file?.type.startsWith('image/')) imageFor('custom', file);
+    if (file?.type.startsWith('audio/')) {
+      if (shot === 'intro') selectShot('talk', false);
+      loadSound(file);
+    } else if (file?.type.startsWith('image/')) imageFor('custom', file);
     else notice('请拖入声音文件或背景图片。');
   });
 })();

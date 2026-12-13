@@ -18,7 +18,7 @@ from PIL import Image
 
 from .google_nb3 import description
 from .locking import Lease
-from .prompts import NAMES, PROMPTS
+from .prompts import DETAIL, NAMES, PROMPTS
 from .vision import (
     BACK,
     BODY,
@@ -51,7 +51,7 @@ KIT = """风笺 × Google Flow
 3   下载保留原画布和透明度的 PNG。可多选图片或导入 ZIP。检查缩略图并分配到对应的部件。
     丢弃底色和合成预览。至少提供身体、素面以及前发或后发。如有 map.png 可仅用分区加补画。
 4   如果图层合并或遗漏，对 source.png 分别使用 prompts 中需要的单层说明。
-    建议额外生成 map.png 区分手臂、耳朵和尾巴。还可补 closed.png 和 mouth.png。
+    建议额外生成 map.png 区分手臂、耳朵和尾巴。还可补 closed.png 和 mouth.png。\n5   可选精修层为 pupils、whites、happy、ornament、fabric、lining。尽量同时提供虹膜和眼白，衣装分区与底稿也应成对。\n    fabric.png 和 map.png 是纯色分区，允许黑底。其余层仍需透明背景。
 5   返回风笺，导入图层并点击绑定。指令行可把文件命名为下表的英文名。
 所有 PNG 保持和 source.png 一致的长宽比、位置和留白。不要截屏、拼图或裁切。
 风笺不会登录 Flow 或代为扣点。Flow 的可用功能和点数以你的账号界面为准。
@@ -233,7 +233,7 @@ def stage(manager, key, blob, name="", reset=False):
                 if len(rows) >= MAX_FILES:
                     raise NeedReview("暂存已满。清空列表后重新选取需要的 PNG。")
                 try:
-                    img = rgba(raw, limit=None)
+                    img = rgba(raw, limit=None, optional=named(label) in DETAIL)
                     if (
                         abs(
                             math.log(
@@ -403,7 +403,10 @@ def assemble(folder, j, src, aligned, rect, accept, emit):
     j["flowMap"] = "provided" if "map" in picked else "inferred"
     for i, n in enumerate(picked):
         if n != "map":
-            if (rgba(raw(n), limit=None)[..., 3] > 96).mean() > 0.964:
+            if (
+                n != "fabric"
+                and (rgba(raw(n), limit=None, optional=n in DETAIL)[..., 3] > 96).mean() > 0.964
+            ):
                 raise NeedReview(NAMES[n] + "没有透明背景，请换成透明 PNG。")
             accept(n, raw(n))
         j["tasks"][n] = {"state": "completed", "id": None, "cost": None}

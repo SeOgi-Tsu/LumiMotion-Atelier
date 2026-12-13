@@ -595,3 +595,139 @@
 .providerRows button:hover {
   background: #fcf5f7;
 }
+/* Small transport and tuning tools. Keep the portrait as the focal point. */
+.tuneSets,
+.poseTools {
+  display: flex;
+  gap: 6px;
+  margin: 7px 0 14px;
+}
+.poseTools {
+  margin: 12px 0 0;
+}
+.tuneSets button,
+.poseTools button {
+  flex: 1 1 0;
+  height: 29px;
+  background: #f8f7f9;
+  color: #4b4854;
+  font-weight: 500;
+  font-size: 12px;
+  padding: 0 4px;
+  min-width: 0;
+  gap: 5px;
+}
+.poseTools button:last-child {
+  color: var(--red);
+  background: var(--tint);
+}
+.poseTools button:hover,
+.tuneSets button:hover {
+  background: #fcebee;
+  color: var(--red);
+}
+.poseTools svg {
+  height: 14px;
+  width: 14px;
+}
+#inspector .expression button {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#inspector .expression {
+  row-gap: 12px;
+}
+#inspector .expression canvas {
+  border-radius: 6px;
+}
+#audition .avTabs button {
+  white-space: nowrap;
+}
+#audition.inIntro .avGain,
+#audition.inIntro #avGesture,
+#audition.inIntro #avVoice,
+#audition.inIntro #avMotion {
+  display: none;
+}
+#audition [data-shot='intro'] {
+  color: #ffc4cc;
+}
+@media (max-width: 1080px) {
+  .avTools {
+    gap: 7px;
+  }
+  #audition .avTabs button {
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 914px) {
+  .avTools {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .avTools .space {
+    display: none;
+  }
+}
+@media (max-width: 460px) {
+  #audition .avTabs {
+    max-width: 100%;
+    gap: 1px;
+  }
+  #audition .avTabs button {
+    padding-inline: 5px;
+    font-size: 11.5px;
+  }
+}
+#leftFoot #partEdit {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--red);
+  font-weight: 500;
+  padding-inline: 4px;
+  background: var(--tint);
+}
+.patchProof {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 17px 0;
+}
+.patchProof figure {
+  margin: 0;
+  min-width: 0;
+}
+.patchProof figure > div {
+  height: 175px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: repeating-conic-gradient(#f3f2f5 0 25%, #e6e5e9 0 50%) 0 0 / 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.patchProof img {
+  max-height: 151px;
+  max-width: 93%;
+  object-fit: contain;
+}
+.patchProof figcaption {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#selectPatch {
+  background: white;
+  color: var(--red);
+  border: 1px solid var(--line);
+  gap: 6px;
+  padding-inline: 12px;
+}
+#content #applyPatch {
+  margin-left: auto;
+}

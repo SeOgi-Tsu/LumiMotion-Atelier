@@ -1,0 +1,2129 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const all = (s, r = document) => [...r.querySelectorAll(s)];
+const escapeText = (v) =>
+  String(v ?? '').replace(
+    /[&<>"']/g,
+    (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[x],
+  );
+const icons = {
+  down: 'M6 9l6 6 6-6',
+  up: 'M6 15l6-6 6 6',
+  fold: 'M7 9l5-5 5 5M7 15l5 5 5-5',
+  checkcircle: 'M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9M8 12l3 3 5-6',
+  circle: 'M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9',
+  help: 'M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9M9.3 9a2.7 2.7 0 1 1 4.5 2c-1.3 1.1-1.8 1.3-1.8 2.5M12 16.7v.1',
+  upload: 'M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6',
+  box: 'M4 10v10h16V10M12 15V3m-5 5 5-5 5 5',
+  downfile: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
+  cursor: 'M4 3l16 7-7 2-3 8L4 3Zm9 10 6 7',
+  mesh: 'M4 5l9-2 8 7-4 10-12-2-1-13Zm0 0 8 8 1-10m-8 15 7-5 9-3m-9 3 5 7',
+  target: 'M18.5 12a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM12 2v5m0 10v5M2 12h5m10 0h5M12 12h.15',
+  hand: 'M8 12V5.5a1.5 1.5 0 0 1 3 0V11 3.5a1.5 1.5 0 0 1 3 0V11 5a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a6 6 0 0 1-6 6h-2c-2.4 0-3.7-1.2-5-3l-4-5.7c-1.1-1.5.6-3.1 2.1-2L8 13',
+  compare: 'M4 5h6v14H4zM14 5h6v14h-6zM12 3v18',
+  grid: 'M4 4h16v16H4zM12 4v16M4 12h16',
+  focus: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  plus: 'M5 12h14M12 5v14',
+  minus: 'M5 12h14',
+  fit: 'M8 3v5H3m18 0h-5V3M3 16h5v5m8 0v-5h5M9 12h6',
+  next: 'M6 5l10 7-10 7zM19 5v14',
+  prev: 'M18 5 8 12l10 7zM5 5v14',
+  play: 'M6 3.8 20 12 6 20.2Z',
+  pause: 'M6.5 5h3v14h-3ZM14.5 5h3v14h-3Z',
+  wave: 'M3 12h2l3-7 4 14 3-12 3 5h3',
+  loop: 'M18 3l3 3-3 3M3 11v-1a4 4 0 0 1 4-4h14M6 21l-3-3 3-3m15-2v1a4 4 0 0 1-4 4H3',
+  x: 'M5 5l14 14M19 5 5 19',
+  stack: 'M2 8l10-5 10 5-10 5L2 8Zm1 4.5 9 4.5 9-4.5M3 17l9 4.5 9-4.5',
+  folder: 'M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM3 10h18',
+  eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  hidden: 'M3 3l18 18M3 12s2-4 4-4m4-2c5 0 8 2 11 6l-3 4m-4 2c-6 1-10-2-13-6M9 10a3 3 0 0 0 5 5',
+  reset: 'M4 10a8 8 0 1 1 2 8M4 4v6h6',
+  redo: 'M20 10A8 8 0 1 0 18 18m2-14v6h-6',
+  check: 'M5 12l5 5 9-11',
+  alert: 'M12 4 2 20h20L12 4Zm0 6v4m0 3v.1',
+  mic: 'M8 6a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0V6Zm-3 5v1a7 7 0 0 0 14 0v-1m-7 8v3',
+  camera: 'M4 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm11 4 6-3v10l-6-3',
+  doc: 'M5 3h9l5 5v13H5zM14 3v5h5M8 12h8m-8 4h6',
+  image: 'M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 6M9 8h.3',
+  back: 'M20 12H4m0 0 6 6m-6-6 6-6',
+  clock: 'M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9M12 7v5l3 2',
+  off: 'M7 5a9 9 0 1 0 10 0M12 2v10',
+};
+function ic(key) {
+  const solid = key === 'play' || key === 'pause';
+  return (
+    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="' +
+    (solid ? 'currentColor' : 'none') +
+    '" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="' +
+    icons[key] +
+    '"/></svg>'
+  );
+}
+all('i[data-icon]').forEach((el) => {
+  el.innerHTML = ic(el.dataset.icon);
+});
+const session = document.querySelector('meta[name=session]').content;
+const clipNames = {
+  Idle: '自然呼吸',
+  Breeze: '微风',
+  Nod: '点头',
+  Turn: '回眸',
+  Wink: '眨眼',
+  Speak: '说话',
+  Wave: '挥手',
+  Wrist: '转腕',
+};
+const faces = { '': '自然', Smile: '微笑', Blush: '害羞', Curious: '好奇', Pout: '嘟嘴' };
+const markNames = { left: '画面左眼', right: '画面右眼', mouth: '嘴心', jaw: '下巴' };
+const engines = {
+  rh: 'RunningHub',
+  workbench: 'RH 本机工作台',
+  zzai: 'ZZAI',
+  local: '本地草稿',
+  example: '运行示例',
+};
+const states = { ready: '待制作', done: '已完成', paused: '已暂停', uncertain: '待核对', failed: '需处理' };
+const terminal = (j) => !j || !!states[j.status];
+const sample = () => job?.id === 'example';
+const edited = () => !!job?.generation;
+const localRecovery = () => job?.status !== 'done' && ['rebuild', 'salvage'].includes(job?.operation);
+const direct = (e) => e === 'rh' || e === 'zzai';
+const sid = (id) => '/api/job/' + id;
+const base = (j) => sid(j.id) + '/v' + j.generation;
+
+let state,
+  job,
+  scene,
+  painter,
+  token = 0,
+  activeTab = 'act',
+  mode = 'half',
+  tool = 'live',
+  original = false,
+  clip = 'Idle',
+  face = '',
+  pinned = {},
+  playing = false,
+  loop = true,
+  speed = 1,
+  elapsed = 0,
+  previous = 0,
+  hold = null,
+  selection = null,
+  closed = new Set(),
+  zoom = 1,
+  offset = [0, 0],
+  dirty = true,
+  lastTick = 0,
+  activePoint = null,
+  manual = {},
+  tune = {},
+  engine,
+  tier,
+  resolution,
+  lastValues = {},
+  positions = [],
+  sliders = [],
+  pads = [],
+  mobile = matchMedia('(max-width:730px)'),
+  cycle,
+  tid,
+  noticeTid,
+  isSending = false,
+  sourceObject = '',
+  lastError = false;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let draftTitle = '',
+  thumbCache = new Map();
+const current = () => scene?.motions[clip];
+const duration = () => current()?.Meta.Duration || 1;
+const layerText = (f) =>
+  f.name
+    .replaceAll('画面', '')
+    .replace('与高光', '')
+    .replace('与睫线', '')
+    .replace(' · 补全内层', '')
+    .replace(' · 素面与补绘', '');
+const btn = (id, label, icon = '', kind = 'sub', extra = '') =>
+  '<button type="button" class="' +
+  kind +
+  '" id="' +
+  id +
+  '" ' +
+  extra +
+  '>' +
+  (icon ? ic(icon) : '') +
+  label +
+  '</button>';
+const heading = (name, action = '') =>
+  '<div class="row"><h3>' + name + '</h3><div class="space"></div>' + action + '</div>';
+const option = (id, options, v, aria) =>
+  '<label class="select"><select id="' +
+  id +
+  '" aria-label="' +
+  aria +
+  '">' +
+  Object.entries(options)
+    .map(
+      ([k, name]) =>
+        '<option value="' + k + '" ' + (k === v ? 'selected' : '') + '>' + escapeText(name) + '</option>',
+    )
+    .join('') +
+  '</select>' +
+  ic('down') +
+  '</label>';
+const percent = (v) => Math.round(v * 100) + '%';
+const on = (id, fn, event = 'click') => {
+  if ($(id)) $(id).addEventListener(event, fn);
+};
+const show = (id, val) => {
+  $(id).hidden = !val;
+};
+const render = () => {
+  dirty = true;
+};
+function toast(message, delay = 3900) {
+  if ($('sheet').open && $('sheet-note')) {
+    $('sheet-note').textContent = message;
+    return;
+  }
+  clearTimeout(tid);
+  $('toast').textContent = message;
+  show('toast', true);
+  tid = setTimeout(() => show('toast', false), delay);
+}
+function tip(message = '', delay = 0) {
+  clearTimeout(noticeTid);
+  $('notice').textContent = message;
+  show('notice', !!message);
+  if (delay) noticeTid = setTimeout(() => tip(), delay);
+}
+function working(s = '') {
+  show('loading', !!s);
+  $('loadText').textContent = s;
+}
+async function request(path, body, type = 'json', extra = {}) {
+  let headers = { 'X-Lumi-Session': session, ...extra };
+  const args = { method: body === undefined ? 'GET' : 'POST', cache: 'no-store', headers };
+  if (body instanceof Blob) args.body = body;
+  else if (body !== undefined) {
+    args.body = JSON.stringify(body);
+    headers['Content-Type'] = 'application/json';
+  }
+  let response;
+  try {
+    response = await fetch(path, args);
+  } catch {
+    throw Error('本机工作室连接中断，请检查启动窗口后刷新。');
+  }
+  if (!response.ok) {
+    const e = await response.json().catch(() => ({}));
+    throw Error(e.error || '请求失败 ' + response.status);
+  }
+  return response[type]();
+}
+const blob = (path) => request(path, undefined, 'blob');
+async function texture(url) {
+  const img = new Image(),
+    ref = URL.createObjectURL(await blob(url));
+  try {
+    img.src = ref;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(ref);
+  }
+}
+async function previewImage(el, path) {
+  try {
+    const r = URL.createObjectURL(await blob(path));
+    if (!el.isConnected) {
+      URL.revokeObjectURL(r);
+      return;
+    }
+    el.src = r;
+    await el.decode().catch(() => {});
+    URL.revokeObjectURL(r);
+  } catch {
+    el.hidden = true;
+  }
+}
+function fmt(t) {
+  const frames = Math.round(t * 60);
+  return String(Math.floor(frames / 60)).padStart(2, '0') + ':' + String(frames % 60).padStart(2, '0');
+}
+function toggle(id, value) {
+  $(id).classList.toggle('on', value);
+  $(id).setAttribute('aria-pressed', String(value));
+}
+function chooseMobile(v) {
+  document.body.dataset.mobile = v;
+  all('[data-mobile]').forEach((b) => b.classList.toggle('on', b.dataset.mobile === v));
+  resize();
+}
+
+/* Viewport and playback. */
+function resize() {
+  const box = $('stage').getBoundingClientRect();
+  const ratio = Math.min(2, devicePixelRatio || 1, 2500 / Math.max(1, box.width, box.height));
+  for (const cv of [$('draw'), $('guide')]) {
+    const w = Math.max(1, Math.round(box.width * ratio)),
+      h = Math.max(1, Math.round(box.height * ratio));
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
+  }
+  drawCurve();
+  render();
+}
+function view() {
+  const w = $('stage').clientWidth,
+    h = $('stage').clientHeight;
+  if (!job || !w || !h) return { scale: 1, x: 0, y: 0, ratio: 1 };
+  const v = fit(scene || job, w, h, mode);
+  return {
+    scale: v.scale * zoom,
+    x: (v.x - w / 2) * zoom + w / 2 + offset[0],
+    y: (v.y - h / 2) * zoom + h / 2 + offset[1],
+    ratio: $('draw').width / w,
+  };
+}
+function moveZoom(z, x = $('stage').clientWidth / 2, y = $('stage').clientHeight / 2) {
+  const v = view(),
+    last = zoom;
+  zoom = clamp(z, 0.26, 6);
+  const n = view(),
+    r = zoom / last;
+  offset[0] += x - (x - v.x) * r - n.x;
+  offset[1] += y - (y - v.y) * r - n.y;
+  render();
+}
+function setFit(f) {
+  mode = f;
+  zoom = 1;
+  offset = [0, 0];
+  all('[data-fit]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.fit === mode);
+  });
+  render();
+}
+function markPoints() {
+  const m = job.landmarks || {},
+    w = job.width,
+    h = job.height;
+  return Object.keys(markNames).map((k) => {
+    const pt =
+      manual[k] ||
+      (k === 'jaw'
+        ? [m.center || w * 0.5, m.jaw || h * 0.33]
+        : [
+            m[k]?.x || w * { left: 0.428, right: 0.572, mouth: 0.5 }[k],
+            m[k]?.y || h * (k === 'mouth' ? 0.275 : 0.204),
+          ]);
+    return { k, x: pt[0], y: pt[1] };
+  });
+}
+function guides(v) {
+  const el = $('guide'),
+    ctx = el.getContext('2d');
+  ctx.resetTransform();
+  ctx.clearRect(0, 0, el.width, el.height);
+  if (tool === 'mesh' && painter && !original) {
+    ctx.setTransform(v.scale * v.ratio, 0, 0, v.scale * v.ratio, v.x * v.ratio, v.y * v.ratio);
+    for (const m of painter.rig.parts) {
+      if (painter.hidden.has(m.id) || (selection && selection !== m.id) || (m.op < 0.02 && !selection))
+        continue;
+      const tri = m.tri,
+        xy = m.xy;
+      ctx.beginPath();
+      for (let i = 0; i < tri.length; i += 3) {
+        const a = tri[i] * 2,
+          b = tri[i + 1] * 2,
+          c = tri[i + 2] * 2;
+        ctx.moveTo(xy[a], xy[a + 1]);
+        ctx.lineTo(xy[b], xy[b + 1]);
+        ctx.lineTo(xy[c], xy[c + 1]);
+        ctx.closePath();
+      }
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = selection ? '#fb647ddd' : '#dc3d6280';
+      ctx.lineWidth = (selection ? 1 : 0.55) / v.scale;
+      ctx.stroke();
+      if (selection) {
+        ctx.fillStyle = '#fff';
+        for (let i = 0; i < xy.length; i += 2) {
+          const r = 1.8 / v.scale;
+          ctx.fillRect(xy[i] - r, xy[i + 1] - r, 2 * r, 2 * r);
+        }
+      }
+    }
+  }
+  positions = [];
+  if (tool !== 'marks' || !job) return;
+  ctx.setTransform(v.ratio, 0, 0, v.ratio, 0, 0);
+  ctx.font = '12px Microsoft YaHei UI, sans-serif';
+  ctx.textBaseline = 'middle';
+  for (const p of markPoints()) {
+    const x = p.x * v.scale + v.x,
+      y = p.y * v.scale + v.y,
+      c = p.k === activePoint ? '#9c1838' : '#ca304e';
+    positions.push({ ...p, x, y });
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, 2 * Math.PI);
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = c;
+    ctx.fillRect(x - 1, y - 1, 2, 2);
+    const name = markNames[p.k],
+      w = ctx.measureText(name).width + 12;
+    const left = p.k === 'left' ? x - w - 11 : x + 11;
+    ctx.fillStyle = '#2b222fdc';
+    ctx.beginPath();
+    ctx.roundRect(left, y - 10, w, 21, 4);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(name, left + 6, y + 1);
+  }
+}
+function showOriginal(val) {
+  original = val && !!scene;
+  toggle('compare', original);
+  show('source', !scene || original || tool === 'marks');
+  show('draw', scene && !original && tool !== 'marks');
+  render();
+}
+function selectTool(t) {
+  if (t === 'mesh' && !scene) return;
+  tool = t;
+  activePoint = null;
+  $('stage').dataset.tool = t;
+  all('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
+  if (t === 'mesh')
+    tip(selection ? '显示选择部件的网格，按 Esc 查看全部' : '点击左侧部件，可单独查看网格', 2500);
+  else if (t === 'marks' && job) {
+    tip(
+      sample()
+        ? '示例定位只读。导入自己的立绘后可以拖动标记。'
+        : terminal(job)
+          ? '拖动标记到瞳孔中心、嘴心和下巴尖'
+          : '任务执行中，定位只读。',
+      4200,
+    );
+    if (!sample() && terminal(job) && activeTab !== 'adjust') switchTab('adjust');
+    setFit('face');
+  } else tip();
+  showOriginal(false);
+  render();
+}
+function play(enabled) {
+  if (enabled && !loop && elapsed >= duration()) elapsed = 0;
+  playing = enabled && !!painter;
+  $('play').innerHTML = ic(playing ? 'pause' : 'play');
+  $('play').setAttribute('aria-label', playing ? '暂停' : '播放');
+  previous = 0;
+  render();
+}
+let crossfade = null;
+function soften(ms) {
+  if (!scene || reduced || !Object.keys(lastValues).length) return;
+  crossfade = { from: { ...lastValues }, start: performance.now(), ms };
+  render();
+}
+function previewPose(now) {
+  const to = pose(current(), elapsed, scene.expressions[face], pinned);
+  if (!crossfade) return to;
+  const u = clamp((now - crossfade.start) / crossfade.ms),
+    f = u * u * (3 - 2 * u);
+  if (u >= 1) {
+    crossfade = null;
+    return to;
+  }
+  for (const p of scene.parameters) {
+    const id = p.id;
+    if (id in pinned) continue;
+    const a = crossfade.from[id] ?? p.initial,
+      b = to[id] ?? p.initial;
+    to[id] = a + (b - a) * f;
+  }
+  return to;
+}
+function changeClip(name) {
+  soften(240);
+  clip = name;
+  elapsed = 0;
+  $('clip').value = clip;
+  if ((name === 'Wrist' || name === 'Wave') && mode !== 'all') setFit('all');
+  $('duration').textContent = fmt(duration());
+  $('graph').setAttribute('aria-valuemax', duration());
+  drawCurve();
+  render();
+}
+function flip(step) {
+  const names = Object.keys(scene.motions);
+  changeClip(names[(names.indexOf(clip) + step + names.length) % names.length]);
+  play(true);
+}
+function drawCurve() {
+  const c = $('curve'),
+    w = c.clientWidth,
+    h = c.clientHeight;
+  if (!w || !h || !scene) return;
+  const k = Math.min(devicePixelRatio || 1, 2);
+  c.width = w * k;
+  c.height = h * k;
+  const ctx = c.getContext('2d');
+  ctx.scale(k, k);
+  const seconds = duration(),
+    b = h - 17,
+    top = 5;
+  const names = {
+    Idle: 'Breath',
+    Breeze: 'Wind',
+    Nod: 'AngleY',
+    Turn: 'AngleX',
+    Wink: 'EyeROpen',
+    Speak: 'MouthOpenY',
+    Wave: 'WristR',
+    Wrist: 'WristR',
+  };
+  const curve = current().Curves.find((s) => s.Id === 'Param' + names[clip]) || current().Curves[0];
+  const label = scene.parameters.find((x) => x.id === curve.Id)?.name;
+  $('graph').title = label + ' · 拖动定位 · 秒 / 帧（60 fps）';
+  const values = curve.Segments.filter((_, i) => i % 3 === 1);
+  const lo = Math.min(...values),
+    hi = Math.max(...values);
+  const graph = (time) =>
+    b - 1 - (b - top - 2) * (0.08 + (0.84 * (atTime(curve, time) - lo)) / (hi - lo || 1));
+  const step = [0.25, 0.5, 1, 2, 4, 8].find((d) => seconds / d < w / 48) || 1;
+  ctx.font = '10.5px Segoe UI, sans-serif';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = '#8a8691';
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#eae8ed';
+  for (let i = 0; (i * step) / 5 <= seconds + 0.001; i++) {
+    const t = (i * step) / 5,
+      x = (t / seconds) * w;
+    const major = i % 5 === 0;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(x) + 0.5, b);
+    ctx.lineTo(Math.round(x) + 0.5, major ? top : b - 3);
+    ctx.stroke();
+    if (!major) continue;
+    ctx.textAlign = i === 0 ? 'left' : x > w - 20 ? 'right' : 'center';
+    ctx.fillText(+t.toFixed(2) + 's', x, h);
+  }
+  ctx.beginPath();
+  ctx.moveTo(0, b + 0.5);
+  ctx.lineTo(w, b + 0.5);
+  ctx.stroke();
+  ctx.beginPath();
+  for (let x = 0; x <= w; x += 1) ctx.lineTo(x, graph((x / w) * seconds));
+  ctx.strokeStyle = '#d5536b';
+  ctx.lineWidth = 1.45;
+  ctx.stroke();
+  ctx.lineTo(w, b);
+  ctx.lineTo(0, b);
+  ctx.closePath();
+  const gradient = ctx.createLinearGradient(0, top, 0, b);
+  gradient.addColorStop(0, '#ed8fa141');
+  gradient.addColorStop(1, '#ed8fa10e');
+  ctx.fillStyle = gradient;
+  ctx.fill();
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!job || !$('stage').clientWidth) return;
+  if (playing) {
+    if (previous) elapsed += Math.min(0.16, (now - previous) / 1000) * speed;
+    previous = now;
+    if (elapsed >= duration()) {
+      if (loop) elapsed %= duration();
+      else {
+        elapsed = duration();
+        play(false);
+      }
+    }
+  }
+  if (!dirty && !playing && !crossfade) return;
+  dirty = false;
+  const v = view();
+  const pv = percent(v.scale);
+  if ($('percent').textContent !== pv) $('percent').textContent = pv;
+  if (!$('source').hidden) {
+    const img = $('source');
+    img.style.width = job.width * v.scale + 'px';
+    img.style.height = job.height * v.scale + 'px';
+    img.style.transform = 'translate(' + v.x + 'px,' + v.y + 'px)';
+  }
+  if (scene) {
+    lastValues = previewPose(now);
+    if (!$('draw').hidden)
+      painter.draw(lastValues, { scale: v.scale * v.ratio, x: v.x * v.ratio, y: v.y * v.ratio });
+    $('needle').style.left = (elapsed / duration()) * 100 + '%';
+    if (now - lastTick > 50 || !playing) {
+      lastTick = now;
+      $('elapsed').textContent = fmt(elapsed);
+      $('graph').setAttribute('aria-valuenow', elapsed.toFixed(3));
+      syncSliders();
+    }
+  }
+  guides(v);
+}
+function eventPt(e, el = $('stage')) {
+  const r = el.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+function scrub(e) {
+  crossfade = null;
+  elapsed = clamp(eventPt(e, $('graph'))[0] / $('graph').clientWidth) * duration();
+  render();
+}
+function setPoint(pt, x, y) {
+  if (!pt || sample() || !terminal(job)) return;
+  const v = view();
+  manual[pt] = [
+    Math.round(clamp((x - v.x) / v.scale, 0, job.width - 1)),
+    Math.round(clamp((y - v.y) / v.scale, 0, job.height - 1)),
+  ];
+  if ($('markInfo')) $('markInfo').textContent = '已微调 ' + Object.keys(manual).length + ' 个位置';
+  render();
+}
+on(
+  'stage',
+  (e) => {
+    if (e.target.closest('button,.float,#splash,#loading') || !job || e.button > 1) return;
+    const [x, y] = eventPt(e);
+    if (tool === 'marks' && e.button === 0 && !sample() && terminal(job)) {
+      const nearest = positions.find((p) => Math.hypot(p.x - x, p.y - y) < 18);
+      if (nearest || activePoint) {
+        hold = { action: 'mark', pt: nearest?.k || activePoint };
+        activePoint = hold.pt;
+        setPoint(activePoint, x, y);
+      }
+    }
+    if (!hold) {
+      hold = { action: 'pan', x, y, was: [...offset] };
+      $('stage').classList.add('moving');
+    }
+    $('stage').setPointerCapture(e.pointerId);
+  },
+  'pointerdown',
+);
+on(
+  'stage',
+  (e) => {
+    if (!hold) return;
+    const [x, y] = eventPt(e);
+    if (hold.action === 'mark') setPoint(hold.pt, x, y);
+    else if (hold.action === 'pan') {
+      offset = [hold.was[0] + x - hold.x, hold.was[1] + y - hold.y];
+      render();
+    }
+  },
+  'pointermove',
+);
+function release() {
+  if (hold?.action === 'scrub') play(hold.was);
+  if (hold?.action === 'mark') activePoint = null;
+  hold = null;
+  $('stage').classList.remove('moving');
+}
+addEventListener('pointerup', release);
+addEventListener('pointercancel', release);
+$('stage').addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    if (job) moveZoom(zoom * Math.exp(-0.001 * e.deltaY), ...eventPt(e));
+  },
+  { passive: false },
+);
+on(
+  'graph',
+  (e) => {
+    if (!scene) return;
+    $('graph').setPointerCapture(e.pointerId);
+    hold = { action: 'scrub', was: playing };
+    play(false);
+    scrub(e);
+  },
+  'pointerdown',
+);
+on(
+  'graph',
+  (e) => {
+    if (hold?.action === 'scrub') scrub(e);
+  },
+  'pointermove',
+);
+on(
+  'graph',
+  (e) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    play(false);
+    elapsed = clamp(elapsed + (e.key === 'ArrowLeft' ? -1 : 1) / 60, 0, duration());
+    render();
+  },
+  'keydown',
+);
+
+/* Actual pieces, texture miniatures and local selection. */
+const groups = [
+  ['头发与配饰', ['pin', 'fringe', 'lock', 'back']],
+  ['眼睛与眉毛', ['eye', 'iris', 'lash', 'lid', 'brow']],
+  ['面部与嘴型', ['face', 'blush', 'lip', 'mouth']],
+  ['身体与衣袖', ['body', 'arm', 'sleeve', 'hand', 'finger', 'paper']],
+];
+function layerPanel() {
+  if (!scene) return;
+  const query = $('filter').value.trim().toLowerCase();
+  show('find', true);
+  show('collapse', true);
+  $('leftTitle').textContent = '部件';
+  $('count').textContent = scene.meshes.length;
+  const list = $('layers'),
+    scroll = list.scrollTop;
+  list.replaceChildren();
+  let total = 0;
+  const rest = scene.layers
+    .filter((m) => !groups.some(([, roles]) => roles.includes(m.role)))
+    .map((m) => m.role);
+  for (const [label, roles] of [...groups, ['其他', rest]]) {
+    const pieces = scene.layers.filter(
+      (m) => roles.includes(m.role) && (m.name + ' ' + m.id + ' ' + label).toLowerCase().includes(query),
+    );
+    pieces.sort((a, b) => roles.indexOf(a.role) - roles.indexOf(b.role) || a.id.localeCompare(b.id));
+    if (!pieces.length) continue;
+    total += pieces.length;
+    const g = document.createElement('button'),
+      fold = closed.has(label) && !query;
+    g.className = 'group';
+    g.setAttribute('aria-expanded', !fold);
+    g.innerHTML =
+      ic('down') +
+      ic('folder') +
+      label +
+      '<span class="space"></span><span class="num">' +
+      pieces.length +
+      '</span>';
+    g.onclick = () => {
+      if (query) $('filter').value = '';
+      if (fold) closed.delete(label);
+      else closed.add(label);
+      layerPanel();
+    };
+    list.append(g);
+    if (fold) continue;
+    for (const p of pieces) {
+      const row = document.createElement('div'),
+        hidden = painter.hidden.has(p.id);
+      row.className = 'layer' + (selection === p.id ? ' chosen' : '') + (hidden ? ' dim' : '');
+      const pick = document.createElement('button');
+      pick.className = 'pick';
+      pick.title =
+        p.name +
+        ' · ' +
+        p.id +
+        ' · ' +
+        ({ repaired: '遮挡补绘', procedural: '程序绘制', original: '来自原画', completion: '表情补画' }[
+          p.paint
+        ] || '部件');
+      if (!thumbCache.has(p.id))
+        thumbCache.set(p.id, painter.thumb(scene.meshes.findIndex((m) => m.id === p.id)));
+      pick.append(thumbCache.get(p.id));
+      const text = document.createElement('span');
+      text.textContent = layerText(p);
+      text.className = 'trunc';
+      pick.append(text);
+      pick.onclick = () => {
+        selection = selection === p.id ? null : p.id;
+        if (selection && tool !== 'mesh') selectTool('mesh');
+        else if (!selection) selectTool('live');
+        layerPanel();
+        render();
+      };
+      const tog = document.createElement('button');
+      tog.className = 'square toggle';
+      tog.title = (hidden ? '显示' : '隐藏') + p.name;
+      tog.setAttribute('aria-label', tog.title);
+      tog.innerHTML = ic(hidden ? 'hidden' : 'eye');
+      tog.onclick = () => {
+        if (hidden) painter.hidden.delete(p.id);
+        else painter.hidden.add(p.id);
+        if (original || tool === 'marks') selectTool('live');
+        layerPanel();
+        render();
+      };
+      row.append(pick, tog);
+      list.append(row);
+    }
+  }
+  if (!total) list.innerHTML = '<div class="panelsection note">没有匹配的部件。</div>';
+  list.scrollTop = scroll;
+  const n = scene.layers.length,
+    hidden = painter.hidden.size;
+  $('leftFoot').innerHTML =
+    ic('stack') + '<span>' + (n - hidden) + ' / ' + n + ' 可见</span>' + btn('reveal', '全部显示');
+  on('reveal', () => {
+    painter.hidden.clear();
+    selection = null;
+    layerPanel();
+    render();
+  });
+}
+on('filter', layerPanel, 'input');
+on('collapse', () => {
+  if (!scene) return;
+  closed = closed.size >= groups.length ? new Set() : new Set(groups.map(([l]) => l));
+  $('filter').value = '';
+  layerPanel();
+});
+/* Inspectors. The temporary preview overrides are separate from baked rig strength. */
+function syncSliders() {
+  if (!scene) return;
+  for (const { id, input, out, row } of sliders) {
+    const v = clamp(lastValues[id] ?? painter.rig.index[id].initial, +input.min, +input.max);
+    if (document.activeElement !== input || !row.matches(':active')) input.value = v;
+    const s = (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
+    if (out.textContent !== s) out.textContent = s;
+    row.classList.toggle('pinned', id in pinned);
+    paintTrack(input);
+  }
+  for (const pad of pads) {
+    const [x, y] = pad.ids.map((id) => (lastValues[id] || 0) / painter.rig.index[id].keys.at(-1));
+    pad.dot.style.left = clamp(0.5 + x * 0.47) * 100 + '%';
+    pad.dot.style.top = clamp(0.5 - y * 0.47) * 100 + '%';
+    pad.el.classList.toggle(
+      'active',
+      pad.ids.some((id) => id in pinned),
+    );
+    pad.el.setAttribute('aria-valuetext', x.toFixed(2) + ' / ' + y.toFixed(2));
+  }
+}
+function paintTrack(input) {
+  const lo = Number(input.min),
+    hi = Number(input.max);
+  const p = clamp((Number(input.value) - lo) / (hi - lo)) * 100,
+    c = clamp(-lo / (hi - lo)) * 100;
+  input.style.setProperty('--lo', Math.min(c, p) + '%');
+  input.style.setProperty('--hi', Math.max(c, p) + '%');
+}
+function addPanel(title, action = '') {
+  const block = document.createElement('section');
+  block.className = 'block';
+  if (title) block.innerHTML = heading(title, action);
+  $('inspector').append(block);
+  return block;
+}
+function sliderList(block, items, custom = false, wide = false) {
+  const list = document.createElement('div');
+  list.className = 'sliders';
+  for (const part of items) {
+    const item = typeof part === 'string' ? { key: part } : part;
+    const key = custom ? item.key : 'Param' + item.key,
+      p = custom ? null : painter.rig.index[key];
+    if (!p && !custom) continue;
+    const low = custom ? item.min : p.keys[0],
+      high = custom ? item.max : p.keys.at(-1),
+      label = item.title || p.name;
+    const row = document.createElement('label');
+    row.className = 'slider' + (wide ? ' name-wide' : '');
+    row.title = label + ' · 双击重置';
+    row.innerHTML =
+      '<span class="trunc">' +
+      escapeText(label) +
+      '</span><input aria-label="' +
+      escapeText(label) +
+      '" type="range" min="' +
+      low +
+      '" max="' +
+      high +
+      '" step="0.01"><output></output>';
+    const input = row.querySelector('input'),
+      out = row.querySelector('output');
+    const syncLocal = () => {
+      input.value = tune[key];
+      out.textContent = percent(tune[key]);
+      paintTrack(input);
+    };
+    if (custom) syncLocal();
+    else sliders.push({ id: key, input, out, row });
+    input.oninput = () => {
+      if (custom) {
+        tune[key] = Number(input.value);
+        syncLocal();
+      } else {
+        pinned[key] = Number(input.value);
+        if (tool === 'marks' || original) selectTool('live');
+        syncSlidersFromOverride();
+      }
+    };
+    row.ondblclick = (e) => {
+      e.preventDefault();
+      if (custom) {
+        tune[key] = 1;
+        syncLocal();
+      } else {
+        delete pinned[key];
+        render();
+      }
+    };
+    list.append(row);
+  }
+  block.append(list);
+}
+function syncSlidersFromOverride() {
+  lastValues = previewPose(performance.now());
+  syncSliders();
+  render();
+}
+function padRow(section) {
+  const box = document.createElement('div');
+  box.className = 'pads';
+  for (const [label, k] of [
+    ['头部方向', 'Angle'],
+    ['眼球视线', 'EyeBall'],
+  ]) {
+    const col = document.createElement('div');
+    col.innerHTML =
+      '<h4>' +
+      label +
+      '</h4><div tabindex="0" role="group" class="pad" aria-label="' +
+      label +
+      '，可拖动或用方向键"><div class="pad-dot"></div></div>';
+    const el = col.querySelector('.pad'),
+      ids = ['X', 'Y'].map((axis) => 'Param' + k + axis),
+      dot = el.firstChild;
+    const value = (id, x) => {
+      pinned[id] = painter.rig.index[id].keys.at(-1) * clamp(x, -1, 1);
+    };
+    const drag = (e) => {
+      const [x, y] = eventPt(e, el);
+      value(ids[0], (x / el.clientWidth - 0.5) * 2);
+      value(ids[1], (0.5 - y / el.clientHeight) * 2);
+      if (original || tool === 'marks') selectTool('live');
+      syncSlidersFromOverride();
+    };
+    el.title = label + ' · 拖动调整，双击松开控制';
+    el.onpointerdown = (e) => {
+      el.setPointerCapture(e.pointerId);
+      drag(e);
+    };
+    el.onpointermove = (e) => {
+      if (el.hasPointerCapture(e.pointerId)) drag(e);
+    };
+    const reset = () => {
+      for (const id of ids) delete pinned[id];
+      render();
+    };
+    el.ondblclick = reset;
+    el.onkeydown = (e) => {
+      if (e.key === 'Home') return reset();
+      const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'],
+        a = keys.indexOf(e.key);
+      if (a < 0) return;
+      e.preventDefault();
+      const id = ids[a >> 1],
+        old = lastValues[id] || 0;
+      value(id, old / painter.rig.index[id].keys.at(-1) + [-0.06, 0.06, 0.06, -0.06][a]);
+      syncSlidersFromOverride();
+    };
+    pads.push({ el, ids, dot });
+    box.append(col);
+  }
+  section.append(box);
+}
+let expressions = new Map();
+function changeExpression(k) {
+  soften(180);
+  face = k;
+  all('[data-face]').forEach((el) => el.classList.toggle('on', el.dataset.face === face));
+  if (tool === 'marks' || original) selectTool('live');
+  render();
+}
+function resetPose() {
+  pinned = {};
+  changeExpression('');
+  render();
+}
+function motionPanel() {
+  const b = addPanel('表情', btn('resetPose', '重置', 'reset'));
+  const e = document.createElement('div');
+  e.className = 'expression';
+  for (const [k, name] of Object.entries(faces)) {
+    if (k && !scene.expressions[k]) continue;
+    const node = document.createElement('button');
+    node.dataset.face = k;
+    node.classList.toggle('on', k === face);
+    node.append(expressions.get(k), name);
+    node.onclick = () => changeExpression(k);
+    e.append(node);
+  }
+  b.append(e);
+  on('resetPose', resetPose);
+  const m = addPanel('姿态', btn('release', '松开控制'));
+  padRow(m);
+  sliderList(m, [{ key: 'AngleZ', title: '头部倾斜' }, { key: 'BodyAngleX', title: '身体转向' }, 'Breath']);
+  on('release', () => {
+    soften(190);
+    pinned = {};
+    render();
+  });
+  const eye = addPanel('眼睛与嘴型');
+  sliderList(eye, [
+    { key: 'EyeROpen', title: '左眼开合' },
+    { key: 'EyeLOpen', title: '右眼开合' },
+    { key: 'MouthOpenY', title: '张嘴' },
+    { key: 'MouthForm', title: '嘴角' },
+    { key: 'Cheek', title: '脸颊' },
+  ]);
+  const handItems = scene.parameters.filter((p) => p.family === '手部');
+  if (handItems.length) {
+    const hand = addPanel('手部', btn('wave', scene.motions.Wave ? '播放挥手' : '播放转腕', 'play'));
+    sliderList(
+      hand,
+      handItems.filter((p) => !p.id.includes('Digit')).map((p) => p.id.slice(5)),
+      false,
+      true,
+    );
+    on('wave', () => {
+      changeClip(scene.motions.Wave ? 'Wave' : 'Wrist');
+      setFit('all');
+      selectTool('live');
+      play(true);
+    });
+  }
+  const hair = addPanel('发丝与衣袖');
+  sliderList(hair, ['Wind', 'HairSideTip', 'HairBackTip', 'Sleeve']);
+  $('rightFoot').innerHTML =
+    ic('wave') +
+    '<span>' +
+    scene.parameters.length +
+    ' 个参数</span><div class="space"></div>' +
+    btn('advanced', '全部参数', 'mesh');
+  on('advanced', () => switchTab('params'));
+}
+function parameterPanel() {
+  const start = addPanel('参数试调', btn('resetAll', '重置', 'reset'));
+  start.insertAdjacentHTML(
+    'beforeend',
+    '<p class="note">双击滑杆释放控制。试调仅影响预览，制模设置可修改导出幅度。</p>',
+  );
+  on('resetAll', resetPose);
+  const families = new Map();
+  for (const p of scene.parameters) {
+    if (!families.has(p.family)) families.set(p.family, []);
+    families.get(p.family).push(p.id.slice(5));
+  }
+  for (const [family, ids] of families) sliderList(addPanel(escapeText(family)), ids, false, true);
+  $('rightFoot').innerHTML = ic('mesh') + scene.parameters.length + ' 个参数' + btn('toAct', '返回试镜');
+  on('toAct', () => switchTab('act'));
+}
+function switchTab(tab, keep = false) {
+  if (tab !== 'adjust' && !scene) return;
+  activeTab = tab;
+  all('[data-tab]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.tab === tab);
+    b.disabled = !scene && b.dataset.tab !== 'adjust';
+  });
+  sliders = [];
+  pads = [];
+  const y = $('inspector').scrollTop;
+  if ($('title') && $('title').dataset.job === job.id) draftTitle = $('title').value;
+  $('inspector').replaceChildren();
+  $('rightFoot').replaceChildren();
+  if (tab === 'act') motionPanel();
+  else if (tab === 'params') parameterPanel();
+  else formPanel();
+  $('inspector').scrollTop = keep ? y : 0;
+  if (scene) syncSlidersFromOverride();
+}
+
+/* Submission, receipts and checkpoints. */
+const names = {
+  map: '部件分区',
+  body: '衣装与颈部',
+  back: '后发补全',
+  face: '素面与额头',
+  fringe: '前发与侧发',
+  eyes: '眼睛与睫毛',
+  closed: '闭眼线',
+  mouth: '说话口型',
+  decompose: '图层拆分与补画',
+};
+function maxJobs() {
+  return engine === 'local' || engine === 'example'
+    ? 0
+    : state.limits[engine === 'zzai' ? 'zzai' : 'rh'][tier === 'base' ? 0 : 1];
+}
+function plan() {
+  if (!maxJobs()) return [];
+  const ids = engine === 'zzai' ? ['map', 'decompose', 'closed', 'mouth'] : Object.keys(names);
+  return ids.slice(0, maxJobs());
+}
+function billing() {
+  const costs = Object.values(job.tasks || {}).filter((v) => v.cost != null && Number.isFinite(+v.cost));
+  if (!costs.length) return '';
+  const sum = costs.reduce((s, v) => s + Number(v.cost), 0);
+  const units = new Set(costs.map((v) => v.currency || ''));
+  if (engine === 'zzai' && units.size > 1) return '金额请核对平台账单';
+  return (
+    (costs.length < maxJobs() ? '已有回执 ' : '回执合计 ') +
+    Number(sum.toFixed(4)) +
+    (engine === 'zzai' ? ' ' + (costs[0].currency || '') : ' 积分')
+  );
+}
+function taskList() {
+  const list = $('layers'),
+    jobs = plan(),
+    scroll = list.scrollTop;
+  $('leftTitle').textContent = '制作清单';
+  $('count').textContent = jobs.length ? jobs.length + ' 项云端' : '本机';
+  show('find', false);
+  show('collapse', false);
+  const status = job.status,
+    active = ['input', 'cloud', 'wait', 'starting', 'ready'].includes(job.phase);
+  const phases = [
+    ['separate', '对齐与拆件'],
+    ['rig', '网格与绑定'],
+    ['export', '动作与 VTS 输出'],
+    ['verify', '文件结构检查'],
+  ];
+  let html =
+    '<div class="panelsection"><img class="preview-tile" id="tile" alt=""><h3 class="trunc">' +
+    escapeText(job.title) +
+    '</h3><p class="note">' +
+    job.width +
+    ' × ' +
+    job.height +
+    ' px</p>';
+  if (jobs.length) {
+    html += '<section class="block"><h3>Nano Banana 3</h3><div>';
+    for (const key of jobs) {
+      const t = job.tasks?.[key] || {},
+        done = t.state === 'completed',
+        running =
+          !terminal(job) &&
+          ['creating', 'submitting', 'running', 'queued', 'polling', 'downloading'].includes(t.state);
+      html +=
+        '<div class="task">' +
+        (done
+          ? '<span class="ok">' + ic('checkcircle') + '</span>'
+          : running
+            ? '<i class="spin"></i>'
+            : ic(['failed', 'uncertain', 'rejected'].includes(t.state) ? 'alert' : 'circle')) +
+        names[key] +
+        '<small>' +
+        (t.cost != null
+          ? escapeText(t.cost) + (engine === 'zzai' ? ' ' + escapeText(t.currency) : ' 分')
+          : done
+            ? '已完成'
+            : running
+              ? '进行中'
+              : '') +
+        '</small></div>';
+    }
+    html += '</div></section>';
+  }
+  html += '<section class="block"><h3>本地制模</h3><div>';
+  const now = phases.findIndex(([k]) => k === job.phase);
+  phases.forEach(([k, n], i) => {
+    html +=
+      '<div class="task">' +
+      (status === 'done' || (!active && i < now)
+        ? '<span class="ok">' + ic('checkcircle') + '</span>'
+        : i === now && !terminal(job)
+          ? '<i class="spin"></i>'
+          : ic('circle')) +
+      n +
+      '</div>';
+  });
+  list.innerHTML = html + '</div></section></div>';
+  list.scrollTop = scroll;
+  const region = job.agreement && job.tasks?.map?.state === 'completed';
+  if (region) previewImage($('tile'), sid(job.id) + '/region.png');
+  else $('tile').src = sourceObject;
+  $('leftFoot').innerHTML =
+    ic(jobs.length ? 'clock' : 'checkcircle') +
+    escapeText(billing() || (jobs.length ? '先验证分区，再补画' : '不上传，不计费'));
+}
+function stageStatus() {
+  const running = !terminal(job);
+  $('stageFoot').innerHTML =
+    '<img alt="" id="statThumb"><div><h3 class="trunc">' +
+    escapeText(job.title) +
+    '</h3>' +
+    '<p class="note trunc">' +
+    escapeText(job.status === 'ready' ? '立绘已保存在本机。可直接制作，也可先定位五官。' : job.message) +
+    '</p>' +
+    (running ? '<div class="progress"><i style="width:' + percent(job.progress) + '"></i></div>' : '') +
+    '</div>' +
+    (running
+      ? '<span class="num">' + percent(job.progress) + '</span>'
+      : btn('goSettings', '制作设置', '', 'line'));
+  $('statThumb').src = sourceObject;
+  on('goSettings', () => {
+    switchTab('adjust', true);
+    chooseMobile('right');
+  });
+}
+function tuneControls() {
+  const b = addPanel('导出动作幅度', btn('tuneReset', '还原', 'reset'));
+  sliderList(
+    b,
+    [
+      { key: 'turn', title: '转头', min: 0.2, max: 1.15 },
+      { key: 'flow', title: '发丝与袖口', min: 0, max: 1.42 },
+      { key: 'breath', title: '呼吸', min: 0, max: 1.35 },
+      { key: 'open', title: '开口', min: 0.45, max: 1.45 },
+    ],
+    true,
+  );
+  on('tuneReset', () => {
+    const inputs = all('input', b);
+    for (const el of inputs) {
+      el.value = 1;
+      el.dispatchEvent(new Event('input'));
+    }
+  });
+}
+function summaryPanel() {
+  const r = job.report;
+  const b = addPanel(sample() ? '随附示例' : '当前模型', btn('modelExport', '导出', 'downfile'));
+  b.insertAdjacentHTML(
+    'beforeend',
+    '<dl><dt>插画</dt><dd>' +
+      job.width +
+      ' × ' +
+      job.height +
+      '</dd><dt>制作方式</dt><dd>' +
+      (sample()
+        ? 'RH 精拆'
+        : engines[engine] + (engine === 'local' ? '' : tier === 'fine' ? ' · 精拆' : ' · 标准')) +
+      '</dd>' +
+      '<dt>模型</dt><dd>' +
+      r.meshes +
+      ' 部件 / ' +
+      r.parameters +
+      ' 参数</dd><dt>变形与物理</dt><dd>' +
+      r.deformers +
+      ' 变形器 / ' +
+      r.physics +
+      ' 组</dd>' +
+      '<dt>动作与表情</dt><dd>' +
+      r.motions +
+      ' 动作 / ' +
+      r.expressions +
+      ' 表情</dd>' +
+      '<dt>驱动映射</dt><dd>麦克风 ' +
+      r.mic +
+      ' / 摄像头 ' +
+      r.camera +
+      '</dd>' +
+      (billing() ? '<dt>费用</dt><dd>' + escapeText(billing()) + '</dd>' : '') +
+      '</dl>' +
+      '<p class="stat">' +
+      ic('checkcircle') +
+      '模型包结构已检查</p>',
+  );
+  on('modelExport', exportsDialog);
+  if (!sample()) {
+    const old = job.generation > 1 ? btn('versions', '导出历史版本', 'clock', 'line') : '';
+    b.insertAdjacentHTML(
+      'beforeend',
+      old +
+        btn('duplicate', engine === 'local' ? '用这张图新建云端项目' : '使用原图另建项目', 'plus', 'line'),
+    );
+    on('versions', versionsDialog);
+    on('duplicate', async () => {
+      const prior = { ...manual };
+      try {
+        const source = await blob(sid(job.id) + '/portrait.png');
+        await importFile(source, job.title + ' · 副本');
+        if (job.status === 'ready') {
+          manual = prior;
+          switchTab('adjust');
+          render();
+        }
+      } catch (e) {
+        toast(e.message);
+      }
+    });
+  }
+}
+function formPanel() {
+  const ready = job.status === 'ready',
+    done = job.status === 'done',
+    running = !terminal(job),
+    r = $('rightFoot');
+  if (done) summaryPanel();
+  if (sample()) {
+    const b = addPanel('制作自己的模型');
+    b.insertAdjacentHTML(
+      'beforeend',
+      '<p class="note">这里的凛是一张真实立绘的拆件结果。导入一张正面图，选择生成通道，就能建立自己的项目。</p>' +
+        btn('sampleTry', '用凛的原图另建项目', 'plus', 'line'),
+    );
+    on('sampleTry', async () => {
+      try {
+        await importFile(await blob(sid('example') + '/portrait.png'), '凛 · 练习');
+      } catch (e) {
+        toast(e.message);
+      }
+    });
+    r.innerHTML = btn('makeOwn', '导入自己的立绘', 'upload', 'accent wide');
+    on('makeOwn', chooseFile);
+    return;
+  }
+  if (running) {
+    const b = addPanel('制作中');
+    b.insertAdjacentHTML(
+      'beforeend',
+      '<p class="note">' +
+        escapeText(job.message) +
+        '</p><div class="progress"><i style="width:' +
+        percent(job.progress) +
+        '"></i></div><p class="note">本机进程需要保持运行，关掉网页后仍可从项目列表找回。暂停会阻止后续提交，已提交的云任务仍可能产生费用。</p>',
+    );
+    if (billing()) b.insertAdjacentHTML('beforeend', '<p>' + escapeText(billing()) + '</p>');
+    r.innerHTML = btn('pauseJob', '暂停任务', 'pause', 'line wide');
+    on('pauseJob', () => submit('pause'));
+    return;
+  }
+  if (!done && !ready) {
+    const b = addPanel(states[job.status] || '需要检查');
+    b.insertAdjacentHTML('beforeend', '<div class="warn">' + escapeText(job.message) + '</div>');
+    if (job.tasks?.map?.state === 'completed' && job.agreement) {
+      b.insertAdjacentHTML('beforeend', btn('partial', '只用现有部件合成', 'stack', 'line'));
+      on('partial', () => submit('salvage'));
+    }
+    if (edited()) {
+      b.insertAdjacentHTML('beforeend', btn('oldModel', '导出上个成功版本', 'downfile', 'line'));
+      on('oldModel', exportsDialog);
+    }
+  }
+  if (localRecovery())
+    addPanel('本地恢复').insertAdjacentHTML(
+      'beforeend',
+      '<p class="note">仅使用已下载的部件继续绑定。</p>',
+    );
+  if (!done && !localRecovery()) {
+    const b = addPanel(ready ? '生成通道' : '原任务通道');
+    const opts = state.managed
+      ? { workbench: engines.workbench, zzai: 'ZZAI', local: '本地草稿' }
+      : { rh: 'RunningHub', zzai: 'ZZAI', local: '本地草稿' };
+    b.insertAdjacentHTML(
+      'beforeend',
+      ready ? option('engine', opts, engine, '生成通道') : '<p class="note">' + engines[engine] + '</p>',
+    );
+    if (ready)
+      on(
+        'engine',
+        () => {
+          engine = $('engine').value;
+          taskList();
+          switchTab('adjust', true);
+        },
+        'change',
+      );
+    if (engine !== 'local') {
+      if (direct(engine)) {
+        b.insertAdjacentHTML(
+          'beforeend',
+          '<label class="field"><span>' +
+            engines[engine] +
+            ' API Key</span><input type="password" autocomplete="new-password" spellcheck="false" placeholder="仅用于这次任务" id="secret"></label>' +
+            '<p class="note">' +
+            (engine === 'zzai'
+              ? '使用 ZZAI 上传接口和 NB3 分层服务。此通道仅通过协议模拟测试。'
+              : '使用个人会员普通通道，需有该应用的调用权限。') +
+            '</p>',
+        );
+        if (job.status === 'uncertain')
+          b.insertAdjacentHTML(
+            'beforeend',
+            '<label class="field"><span>原任务号</span><input id="task" autocomplete="off" placeholder="从服务商的任务记录复制"></label>',
+          );
+      } else {
+        b.insertAdjacentHTML(
+          'beforeend',
+          state.workbench
+            ? '<p class="stat">' + ic('checkcircle') + '已连接本机 RH 工作台</p>'
+            : '<div class="warn">请先开启本机 RH 工作台，然后刷新本页。</div>',
+        );
+      }
+      const spec = addPanel('拆件规格');
+      spec.insertAdjacentHTML(
+        'beforeend',
+        ready
+          ? '<div class="filter-row"><button data-tier="base">标准</button><button data-tier="fine">精拆</button></div>' +
+              '<div class="row"><span>生成分辨率</span><div class="space"></div>' +
+              option('res', { '1K': '1K', '2K': '2K' }, resolution, '分辨率') +
+              '</div>'
+          : '<p>' + (tier === 'fine' ? '精拆' : '标准') + ' · ' + resolution + '</p>',
+      );
+      spec.insertAdjacentHTML('beforeend', '<p class="note" id="cap"></p>');
+      function showSpec() {
+        all('[data-tier]').forEach((x) => x.classList.toggle('on', tier === x.dataset.tier));
+        $('cap').textContent =
+          (tier === 'base' ? '优先补齐后发、素面和衣装。' : '增加闭眼线、口型等细节补画。') +
+          '本项目最多 ' +
+          maxJobs() +
+          ' 项付费生成，费用由平台结算。';
+      }
+      all('[data-tier]').forEach(
+        (el) =>
+          (el.onclick = () => {
+            tier = el.dataset.tier;
+            showSpec();
+            taskList();
+          }),
+      );
+      on(
+        'res',
+        () => {
+          resolution = $('res').value;
+        },
+        'change',
+      );
+      showSpec();
+    } else {
+      b.insertAdjacentHTML(
+        'beforeend',
+        '<p class="note">不联网，不计费。适合先试定位、开口和 VTS 导入。单图看不见的区域只能近似填补，适合小幅动作。</p>',
+      );
+    }
+  }
+  const src = addPanel('立绘与定位', btn('markers', '校准', 'target'));
+  src.insertAdjacentHTML(
+    'beforeend',
+    '<label class="field"><span>模型名称</span><input type="text" id="title" data-job="' +
+      job.id +
+      '" value="' +
+      escapeText(draftTitle) +
+      '" maxlength="48" autocomplete="off"></label>' +
+      '<div class="row"><span id="markInfo" class="note">' +
+      (Object.keys(manual).length
+        ? '已微调 ' + Object.keys(manual).length + ' 个位置'
+        : job.landmarks
+          ? '自动定位，可直接制作'
+          : '建议校准双眼') +
+      '</span><div class="space"></div>' +
+      btn('undoMarks', '还原', 'reset') +
+      '</div>',
+  );
+  if (job.warnings?.length)
+    src.insertAdjacentHTML(
+      'beforeend',
+      '<div class="warn">' + job.warnings.map(escapeText).join('<br>') + '</div>',
+    );
+  if (job.partial)
+    src.insertAdjacentHTML(
+      'beforeend',
+      '<div class="warn">当前版本仅使用已收到的图层，缺失部件已由本地合成。</div>',
+    );
+  on('markers', () => {
+    selectTool('marks');
+    chooseMobile('work');
+  });
+  on('undoMarks', () => {
+    manual = {};
+    $('markInfo').textContent = '已还原项目定位';
+    render();
+  });
+  tuneControls();
+  if (done) {
+    $('inspector').insertAdjacentHTML(
+      'beforeend',
+      '<section class="block"><p class="note">重绑只使用已保存的素材，新版本会另存。试镜里的表情和临时参数不会写入模型。</p></section>',
+    );
+    r.innerHTML = btn('build', '在本机重新绑定', 'reset', 'accent wide');
+    on('build', () => submit('rebuild'));
+  } else {
+    const text = ready ? (engine === 'local' ? '生成本地草稿' : '核对并制作') : '继续原任务';
+    r.innerHTML = btn('build', text, '', 'accent wide');
+    $('build').disabled = !localRecovery() && engine === 'workbench' && !state.workbench;
+    on('build', () => {
+      const kind = ready ? 'start' : 'resume';
+      if (maxJobs() && !localRecovery()) confirmJob(kind);
+      else submit(kind);
+    });
+  }
+}
+function confirmJob(kind) {
+  if (direct(engine) && !$('secret')?.value.trim()) {
+    toast('请在右侧填入自己的 API Key。');
+    $('secret')?.focus();
+    return;
+  }
+  if ($('task') && !$('task').value.trim()) {
+    toast('请先核对原任务号，避免重复创建。');
+    return;
+  }
+  const submitted = Object.values(job.tasks || {}).filter((j) => j.id || j.state === 'creating').length;
+  sheet(
+    '确认上传和计费',
+    '<p><b>' +
+      escapeText($('title')?.value || job.title) +
+      '</b> · ' +
+      engines[engine] +
+      '</p><p class="note">' +
+      (tier === 'fine' ? '精拆' : '标准') +
+      ' · ' +
+      resolution +
+      ' · Nano Banana 3</p>' +
+      '<p>这张立绘的处理副本会发送给 ' +
+      engines[engine] +
+      '。' +
+      (engine === 'zzai' ? '服务将为图像创建临时链接。' : '') +
+      '请确认你有权使用并上传这张图。</p>' +
+      '<div class="block"><p>本项目最多 <b>' +
+      maxJobs() +
+      '</b> 项付费生成。' +
+      (submitted
+        ? '已登记 ' + submitted + ' 项，本次最多新增 ' + Math.max(0, maxJobs() - submitted) + ' 项。'
+        : '第一项先验证分区，检查通过后自动继续。') +
+      '</p><p class="note">任务数不是积分上限。服务商按实际运行结算，已发出的请求可能无法撤销。程序不会自动重发结果不明的提交。</p></div>' +
+      '<span id="sheet-note" class="alert"></span><div class="row">' +
+      btn('cancelPaid', '返回', '', 'line') +
+      btn('agree', '同意上传并计费', '', 'accent') +
+      '</div>',
+  );
+  on('cancelPaid', closeSheet);
+  on('agree', () => submit(kind));
+}
+
+/* Workspace. Each open invalidates outstanding reads from the prior project. */
+function setHeader() {
+  $('projectName').textContent = job?.title || '本机项目';
+  show('tag', !!job);
+  $('tag').textContent = sample()
+    ? '示例'
+    : job?.generation
+      ? 'v' + job.generation
+      : states[job?.status] || '制作中';
+  $('saved').lastElementChild.textContent = sample() ? '只读示例' : job ? '本机保存' : '本机运行';
+  $('export').disabled = !edited();
+  document.title = (job?.title ? job.title + ' · ' : '') + '风笺 Atelier';
+}
+async function openJob(id, fresh) {
+  const key = ++token;
+  clearTimeout(cycle);
+  play(false);
+  working('准备画布');
+  closeSheet();
+  try {
+    const j = fresh || (await request(sid(id)));
+    const imageRef = URL.createObjectURL(await blob(sid(id) + '/portrait.png'));
+    if (key !== token) {
+      URL.revokeObjectURL(imageRef);
+      return;
+    }
+    if (sourceObject) URL.revokeObjectURL(sourceObject);
+    sourceObject = imageRef;
+    $('source').src = imageRef;
+    job = j;
+    draftTitle = j.title;
+    history.replaceState(null, '', '#' + id);
+    if (painter) painter.destroy();
+    painter = scene = null;
+    thumbCache.clear();
+    expressions.clear();
+    engine = j.engine || (state.managed ? (state.workbench ? 'workbench' : 'local') : 'rh');
+    tier = j.tier;
+    resolution = j.resolution;
+    manual = { ...j.manual };
+    tune = { ...j.adjust };
+    crossfade = null;
+    elapsed = 0;
+    face = '';
+    pinned = {};
+    selection = null;
+    original = false;
+    lastValues = {};
+    $('filter').value = '';
+    closed = new Set();
+    $('layers').scrollTop = 0;
+    show('splash', false);
+    show('timeline', false);
+    show('stageFoot', true);
+    setHeader();
+    if (j.status === 'done') {
+      try {
+        const data = await request(base(j) + '/scene');
+        const imgs = await Promise.all(data.textures.map((t) => texture(base(j) + '/texture/' + t)));
+        if (key !== token) return;
+        painter = new Painter($('draw'), data, imgs);
+        scene = data;
+        for (const k of Object.keys(faces)) expressions.set(k, painter.miniature(k));
+        if (!painter.gl) toast('浏览器未启用 WebGL，当前为简化预览。导出仍包含完整网格。', 7000);
+      } catch (e) {
+        if (key !== token) return;
+        painter?.destroy();
+        painter = scene = null;
+        toast('未能打开动态预览。可尝试刷新或直接导出。' + e.message, 8000);
+      }
+    }
+    setFit(scene ? 'half' : 'all');
+    selectTool('live');
+    all('[data-tool]').forEach((b) => {
+      b.disabled = b.dataset.tool === 'mesh' && !scene;
+    });
+    $('compare').disabled = !scene;
+    show('timeline', !!scene);
+    show('stageFoot', !scene);
+    if (scene) {
+      layerPanel();
+      switchTab('act');
+      $('clip').innerHTML = Object.keys(scene.motions)
+        .map((k) => '<option value="' + k + '">' + escapeText(clipNames[k] || k) + '</option>')
+        .join('');
+      changeClip(scene.motions.Idle ? 'Idle' : Object.keys(scene.motions)[0]);
+      play(!reduced);
+    } else {
+      taskList();
+      stageStatus();
+      switchTab('adjust');
+    }
+    chooseMobile(!scene && mobile.matches ? 'right' : 'work');
+    if (!terminal(j)) poll(key, id);
+    resize();
+  } catch (e) {
+    if (key === token) {
+      toast(e.message, 7000);
+      if (!job) show('splash', true);
+    }
+  } finally {
+    if (key === token) working();
+  }
+}
+async function submit(kind) {
+  if (!job || isSending) return;
+  isSending = true;
+  const j = job,
+    submitBtn = $('agree') || $('pauseJob') || $('build');
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    const paid = !localRecovery() && maxJobs() && ['start', 'resume'].includes(kind);
+    const data = { engine, tier, resolution, manual, adjust: tune, title: $('title')?.value || j.title };
+    if (paid) {
+      data.allow = maxJobs();
+      if (direct(engine)) data.secret = $('secret')?.value.trim() || '';
+      if ($('task')) data.task = $('task').value.trim();
+    }
+    const response = await request(sid(j.id) + '/' + kind, kind === 'pause' ? {} : data);
+    if (job?.id !== j.id) return;
+    if ($('secret')) $('secret').value = '';
+    closeSheet();
+    if (kind === 'pause') {
+      toast('已请求暂停，正在保留任务进度。');
+      return;
+    }
+    await openJob(j.id, response);
+  } catch (e) {
+    toast(e.message, 6500);
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+    isSending = false;
+  }
+}
+function poll(key, id) {
+  clearTimeout(cycle);
+  cycle = setTimeout(
+    async () => {
+      if (key !== token) return;
+      try {
+        const j = await request(sid(id));
+        if (key !== token) return;
+        lastError = false;
+        if (terminal(j)) {
+          await openJob(id, j);
+          if (j.status === 'done') toast('模型已完成。试镜后可选择麦克风或摄像头版。');
+          return;
+        }
+        if (j.updated !== job.updated || j.message !== job.message) {
+          job = j;
+          setHeader();
+          stageStatus();
+          taskList();
+          switchTab('adjust', true);
+        }
+      } catch (e) {
+        if (!lastError) toast(e.message, 6000);
+        lastError = true;
+      }
+      if (key === token) poll(key, id);
+    },
+    lastError ? 4500 : job?.engine === 'local' ? 500 : 1550,
+  );
+}
+function chooseFile() {
+  $('file').value = '';
+  $('file').click();
+}
+async function importFile(file, name = '') {
+  if (!file || isSending) return;
+  if (file.size > 30 * 1024 * 1024) {
+    toast('请选择 30 MB 以内的 PNG、JPEG 或 WebP。');
+    return;
+  }
+  if (file.type && !['image/png', 'image/webp', 'image/jpeg'].includes(file.type)) {
+    toast('请使用 PNG、JPEG 或 WebP。');
+    return;
+  }
+  isSending = true;
+  closeSheet();
+  working('正在本机检查立绘');
+  try {
+    const title = name || (file.name || '立绘').replace(/\.[^.]*$/, '');
+    const j = await request('/api/import', file, 'json', {
+      'X-File-Title': encodeURIComponent(title.slice(0, 90)),
+    });
+    await openJob(j.id, j);
+  } catch (e) {
+    toast(e.message, 7000);
+  } finally {
+    working();
+    isSending = false;
+  }
+}
+function sheet(title, html) {
+  $('sheetTitle').textContent = title;
+  $('content').innerHTML = html;
+  if (!$('sheet').open) $('sheet').showModal();
+  $('content').scrollTop = 0;
+}
+function closeSheet() {
+  if ($('sheet').open) $('sheet').close();
+}
+on('sheet', (e) => {
+  const r = $('sheet').getBoundingClientRect();
+  if (
+    e.target === $('sheet') &&
+    (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+  )
+    closeSheet();
+});
+on(
+  'sheet',
+  () => {
+    $('content').replaceChildren();
+  },
+  'close',
+);
+async function projectsDialog() {
+  try {
+    state = await request('/api/state');
+    const projects = state.projects.slice();
+    if (state.example) projects.unshift({ id: 'example', title: '凛', status: 'done', engine: 'example' });
+    const entries = projects.map((j, i) => {
+      const detail =
+        j.id === 'example'
+          ? '内置示例 · 精拆'
+          : (states[j.status] || '制作中') +
+            ' · ' +
+            (engines[j.engine] || '立绘') +
+            ' · ' +
+            new Date(j.updated).toLocaleString('zh-CN', {
+              month: 'numeric',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+      return (
+        '<button class="entry' +
+        (job?.id === j.id ? ' on' : '') +
+        '" data-project="' +
+        j.id +
+        '"><img id="pr' +
+        i +
+        '" alt=""><div><b>' +
+        escapeText(j.title) +
+        '</b><small>' +
+        escapeText(detail) +
+        '</small></div>' +
+        (job?.id === j.id ? ic('check') : '') +
+        '</button>'
+      );
+    });
+    sheet(
+      '本机项目',
+      '<p class="note">立绘、任务记录和每次导出保存在这台电脑。点击项目可以继续。</p>' +
+        '<div class="project-list">' +
+        entries.join('') +
+        '</div><div class="row">' +
+        btn('newJob', '导入立绘', 'upload', 'accent') +
+        '</div>',
+    );
+    on('newJob', chooseFile);
+    all('[data-project]').forEach((node, i) => {
+      node.onclick = () => openJob(node.dataset.project);
+      previewImage($('pr' + i), sid(node.dataset.project) + '/thumb.png');
+    });
+  } catch (e) {
+    toast(e.message);
+  }
+}
+async function download(j, file, suffix, button) {
+  button.disabled = true;
+  try {
+    const ref = URL.createObjectURL(await blob(base(j) + '/' + file)),
+      anchor = document.createElement('a');
+    anchor.href = ref;
+    anchor.download = j.report.folder + '_' + suffix;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(ref), 40000);
+    if ($('sheet-note')) $('sheet-note').textContent = '已交给浏览器下载，请查看下载列表。';
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+function versionsDialog() {
+  const j = job;
+  sheet(
+    '导出历史版本',
+    '<p class="note">每次重新绑定都会保留一份导出。选择要下载的版本，不会改变当前项目。</p><div id="versionList" class="project-list"></div><p id="sheet-note" class="note"></p>',
+  );
+  for (let n = j.generation; n > 0; n--) {
+    const item = document.createElement('button');
+    item.className = 'entry';
+    item.innerHTML =
+      ic('stack') +
+      '<div><b>第 ' +
+      n +
+      ' 版' +
+      (n === j.generation ? ' · 当前' : '') +
+      '</b><small>导出此版本</small></div>' +
+      ic('downfile');
+    if (n >= j.generation - 10) {
+      request(base({ ...j, generation: n }) + '/report.json')
+        .then((r) => {
+          const a = r.adjust;
+          if (a)
+            item.querySelector('small').textContent =
+              '转头 ' +
+              percent(a.turn) +
+              ' · 飘动 ' +
+              percent(a.flow) +
+              ' · 呼吸 ' +
+              percent(a.breath) +
+              ' · 开口 ' +
+              percent(a.open);
+        })
+        .catch(() => {
+          item.disabled = true;
+          item.querySelector('small').textContent = '此版本未完成';
+        });
+    }
+    item.onclick = async () => {
+      try {
+        const prev = { ...j, generation: n };
+        prev.report = await request(base(prev) + '/report.json');
+        prev.title = prev.report.name;
+        exportsDialog(prev);
+      } catch {
+        toast('此版本未生成完整模型包。');
+      }
+    };
+    $('versionList').append(item);
+  }
+}
+function exportsDialog(pick) {
+  if (!edited()) return;
+  const j = pick?.report ? pick : job;
+  const entries = [
+    ['mic.zip', '麦克风版_VTS.zip', 'mic', '麦克风口播版', '用声音驱动嘴型，适合录制教程'],
+    ['camera.zip', '摄像头版_VTS.zip', 'camera', '摄像头面捕版', '通过 VTube Studio 跟踪头部和眼口'],
+    ['art.psd', '分层源画.psd', 'stack', '分层源画', '可编辑 PSD'],
+    ['parts.zip', '透明拆件.zip', 'image', '透明拆件', '含全画布 PNG 图层'],
+    ['report.json', '制作报告.json', 'doc', '制作报告', '模型结构与质量检查记录'],
+  ];
+  const link = ([file, suffix, icon, name, hint], index) =>
+    '<button data-file="' +
+    file +
+    '" class="entry ' +
+    (index < 2 ? 'call' : '') +
+    '">' +
+    ic(icon) +
+    '<div><b>' +
+    name +
+    '</b><small>' +
+    hint +
+    '</small></div>' +
+    ic('downfile') +
+    '</button>';
+  sheet(
+    '导出模型 · ' + j.title + (j.id === 'example' ? '' : ' · v' + j.generation),
+    '<p class="note">VTube Studio 两版选一个。' +
+      (j.engine === 'local' ? '当前为本地草稿，遮挡处可能存在瑕疵。' : '') +
+      '预览时隐藏的部件和临时表情不会改变导出包。</p>' +
+      entries.slice(0, 2).map(link).join('') +
+      '<p class="note tucked">解压后将 <b>' +
+      escapeText(j.report.folder) +
+      '</b> 整个文件夹放入 VTube Studio 的 Live2DModels，重新载入模型。切换版本前请备份原有设置。</p>' +
+      '<div id="installOptions"></div><h3>工程素材</h3>' +
+      entries
+        .slice(2)
+        .map((e, i) => link(e, i + 2))
+        .join('') +
+      '<p class="note" id="sheet-note"></p>',
+  );
+  all('[data-file]').forEach((b, i) => (b.onclick = () => download(j, entries[i][0], entries[i][1], b)));
+  const row = $('installOptions');
+  request('/api/install-target')
+    .then((res) => {
+      if (!row.isConnected || !res.available) return;
+      row.innerHTML =
+        '<div class="row">' +
+        option('profile', { mic: '麦克风版', camera: '摄像头版' }, 'mic', '安装版本') +
+        btn('installVts', '安装到本机 VTS', 'box', 'line') +
+        '</div>';
+      on('installVts', () => installDialog(j, $('profile').value));
+    })
+    .catch(() => {});
+}
+function installDialog(j, profile) {
+  sheet(
+    '安装到 VTube Studio',
+    '<p><b>' +
+      escapeText(j.title) +
+      '</b> · ' +
+      (profile === 'mic' ? '麦克风口播版' : '摄像头面捕版') +
+      '</p>' +
+      '<p class="note">将在本机 Steam 版 VTube Studio 的 Live2DModels 下新建 <b>' +
+      escapeText(j.report.folder) +
+      '</b> 文件夹。遇到同名目录会停止。安装过程不会启动摄像头或麦克风。</p>' +
+      '<p id="sheet-note" class="alert"></p><div class="row">' +
+      btn('backToExport', '返回', '', 'line') +
+      btn('installConfirm', '安装模型', '', 'accent') +
+      '</div>',
+  );
+  on('backToExport', () => exportsDialog(j));
+  on('installConfirm', async () => {
+    const action = $('installConfirm');
+    action.disabled = true;
+    try {
+      const installed = await request(sid(j.id) + '/install', {
+        profile,
+        generation: j.generation,
+        confirm: 'install',
+      });
+      sheet(
+        '已写入模型目录',
+        '<p>' +
+          escapeText(installed.installed) +
+          '</p><p class="note">打开或重启 VTube Studio，在模型列表选择角色，然后启用对应的追踪方式。</p><div class="row">' +
+          btn('finishInstall', '完成', '', 'accent') +
+          '</div>',
+      );
+      on('finishInstall', closeSheet);
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      action.disabled = false;
+    }
+  });
+}
+function helpDialog() {
+  sheet(
+    '快速开始',
+    '<ol><li><b>选一张图。</b>推荐单人、正脸、睁眼、闭嘴、发梢清晰的透明 PNG。也支持浅色纯底、JPEG 与 WebP，最大 30 MB。</li>' +
+      '<li><b>导入立绘。</b>先在本机检查。需要时点击定位，拖动眼睛、嘴心与下巴。先用本地草稿可免费试装。</li>' +
+      '<li><b>选择通道。</b>用自己的 RunningHub 或 ZZAI 密钥，在明确确认后才上传计费。两种服务的任务数和画面可能不同。</li>' +
+      '<li><b>试镜与导出。</b>检查闭眼、开口、转头和发丝。到制模设置修改幅度后可本地重绑。VTS 包是运行模型，不含 Cubism 可编辑工程。</li></ol>' +
+      '<h3>画布操作</h3><p class="note">滚轮缩放，拖动平移。点部件查看独立网格。双击滑杆或方向板释放控制。<br><kbd>空格</kbd> 播放　<kbd>B</kbd> 原画　<kbd>M</kbd> 网格　<kbd>K</kbd> 定位<br><kbd>0</kbd> 复位　<kbd>F</kbd> 专注　<kbd>Esc</kbd> 返回</p>' +
+      '<p class="note">网页预览读取制模网格和动作轨道。发丝惯性为近似预览，摄像头和麦克风在 VTube Studio 中启用。</p>' +
+      '<div class="row"><span class="note">风笺 Atelier ' +
+      escapeText(state?.version) +
+      '</span><div class="space"></div>' +
+      btn('shutdown', '退出本机服务', 'off') +
+      '</div><div id="sheet-note" class="alert"></div>',
+  );
+  on('shutdown', async () => {
+    try {
+      await request('/api/exit', {});
+      play(false);
+      $('content').textContent = '本机服务已停止，可以关闭此页。';
+      $('sheetTitle').textContent = '已退出';
+    } catch (e) {
+      toast(e.message);
+    }
+  });
+}
+function focusMode() {
+  document.body.classList.toggle('focus');
+  resize();
+}
+on('home', projectsDialog);
+on('switch', projectsDialog);
+on('help', helpDialog);
+on('close', closeSheet);
+on('import', chooseFile);
+on('first', chooseFile);
+on('export', exportsDialog);
+on('file', () => importFile($('file').files[0]), 'change');
+on('play', () => play(!playing));
+on('prev', () => flip(-1));
+on('next', () => flip(1));
+on('repeat', () => {
+  loop = !loop;
+  toggle('repeat', loop);
+});
+on(
+  'clip',
+  () => {
+    changeClip($('clip').value);
+    play(true);
+  },
+  'change',
+);
+on(
+  'pace',
+  () => {
+    speed = Number($('pace').value);
+  },
+  'change',
+);
+on('minus', () => moveZoom(zoom / 1.22));
+on('plus', () => moveZoom(zoom * 1.22));
+on('fit', () => setFit(mode));
+on('percent', () => {
+  if (job) moveZoom(zoom / view().scale);
+});
+on('compare', () => {
+  if (tool === 'marks') selectTool('live');
+  showOriginal(!original);
+  tip(original ? '原画 · 再按 B 返回模型' : '', 2300);
+});
+on('bg', () => {
+  const bgs = ['', 'grid', 'dark', 'white', 'green'],
+    names = ['点阵', '透明格', '深色', '白底', '绿幕'];
+  const s = $('stage'),
+    i = bgs.indexOf(s.className),
+    next = (Math.max(0, i) + 1) % bgs.length;
+  s.className = bgs[next];
+  tip(names[next], 1100);
+});
+on('focus', focusMode);
+all('[data-mobile]').forEach((b) => (b.onclick = () => chooseMobile(b.dataset.mobile)));
+all('[data-tool]').forEach((b) => (b.onclick = () => selectTool(b.dataset.tool)));
+all('[data-tab]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      if (b.dataset.tab !== activeTab) switchTab(b.dataset.tab);
+    }),
+);
+all('[data-fit]').forEach((b) => (b.onclick = () => setFit(b.dataset.fit)));
+addEventListener('keydown', (e) => {
+  if (
+    $('sheet').open ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    e.target.matches('input,textarea,select') ||
+    e.repeat
+  )
+    return;
+  const k = e.key.toLowerCase();
+  if (k === '?') return helpDialog();
+  if (!job) return;
+  if (k === 'escape') {
+    if (document.body.classList.contains('focus')) focusMode();
+    else {
+      selection = null;
+      selectTool('live');
+      layerPanel();
+      chooseMobile('work');
+    }
+  }
+  if (k === 'f') focusMode();
+  if (k === '0') setFit(mode);
+  if (k === 'k') selectTool('marks');
+  if (k === 'h') selectTool('pan');
+  if (k === 'v') selectTool('live');
+  if (!scene) return;
+  if (k === ' ') {
+    e.preventDefault();
+    play(!playing);
+  }
+  if (k === 'm') selectTool(tool === 'mesh' ? 'live' : 'mesh');
+  if (k === 'b') $('compare').click();
+  if (k === 'l') $('repeat').click();
+  if (k >= '1' && k <= '5') changeExpression(Object.keys(faces)[+k - 1]);
+});
+addEventListener('dragover', (e) => {
+  e.preventDefault();
+  if (!$('sheet').open && e.dataTransfer.types.includes('Files')) show('drop', true);
+});
+addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) show('drop', false);
+});
+addEventListener('drop', (e) => {
+  e.preventDefault();
+  show('drop', false);
+  if ($('sheet').open) return;
+  if (e.dataTransfer.files.length !== 1) return toast('每次请导入一张立绘。');
+  importFile(e.dataTransfer.files[0]);
+});
+addEventListener('paste', (e) => {
+  if (e.target.matches('input,textarea') || $('sheet').open) return;
+  const pic = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
+  if (pic) importFile(pic);
+});
+new ResizeObserver(resize).observe($('work'));
+new ResizeObserver(resize).observe($('stage'));
+on(
+  'draw',
+  (e) => {
+    e.preventDefault();
+    play(false);
+    toast('显卡上下文已重置，正在恢复。');
+  },
+  'webglcontextlost',
+);
+on(
+  'draw',
+  () => {
+    if (job) openJob(job.id);
+  },
+  'webglcontextrestored',
+);
+addEventListener('visibilitychange', () => {
+  previous = 0;
+  render();
+});
+async function start() {
+  requestAnimationFrame(frame);
+  try {
+    state = await request('/api/state');
+    const suggested = location.hash.slice(1);
+    const first = state.projects.some((j) => j.id === suggested)
+      ? suggested
+      : state.example
+        ? 'example'
+        : state.projects[0]?.id;
+    if (first) await openJob(first);
+    else {
+      show('timeline', false);
+      show('splash', true);
+      setHeader();
+      working();
+    }
+  } catch (e) {
+    working();
+    show('splash', true);
+    toast(e.message, 8000);
+  }
+}
+start();

@@ -1,0 +1,284 @@
+"""Loopback-only local editing server. The job workspace is never served as a tree."""
+
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlsplit
+from urllib.request import urlopen
+
+from . import VERSION
+from .export import read
+from .install import detect, install
+from .jobs import HAS_WB, ROOT
+from .providers import CloudError
+from .vision import MAX_BYTES, NeedReview
+
+WEB = ROOT / "ui"
+SAMPLE = ROOT / "example"
+BASE = "127.0.0.1"
+DOWNLOADS = {
+    "mic.zip": "_VTS_mic.zip",
+    "camera.zip": "_VTS_face.zip",
+    "parts.zip": "_layers.zip",
+    "art.psd": "_layers.psd",
+    "report.json": "_checks.json",
+    "map.png": "_map.png",
+}
+PUBLIC = {"portrait.png", "thumb.png", "region.png"}
+MIME = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".woff2": "font/woff2",
+    ".zip": "application/zip",
+    ".psd": "image/vnd.adobe.photoshop",
+    ".json": "application/json",
+    ".html": "text/html; charset=utf-8",
+    ".ico": "image/x-icon",
+}
+
+
+def app_hash(home):
+    return hashlib.sha256((str(ROOT) + str(home) + VERSION).encode("utf8")).hexdigest()[:16]
+
+
+class Service(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+    request_queue_size = 32
+
+    def __init__(self, manager, port=0):
+        self.manager = manager
+        self.token = secrets.token_urlsafe(32)
+        self.instance = app_hash(manager.home)
+        super().__init__((BASE, port), Handler)
+        self.origin = "http://" + BASE + ":" + str(self.server_port)
+        self.samples = read(SAMPLE / "project.json") if (SAMPLE / "project.json").is_file() else None
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LumiMotion"
+    sys_version = ""
+
+    def log_message(self, *a):
+        pass
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(50)
+
+    def reply(self, status, data=b"", mime="application/json; charset=utf-8", headers=None):
+        if isinstance(data, (dict, list)):
+            data = json.dumps(
+                data, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            ).encode("utf8")
+        elif isinstance(data, str):
+            data = data.encode("utf8")
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'",
+        )
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def file(self, f, root, filename=None, gzip=False):
+        f = f.resolve()
+        if not f.is_relative_to(root.resolve()) or not f.is_file():
+            return self.reply(404, {"error": "找不到资源。"})
+        h = {}
+        if filename:
+            if not re.fullmatch("[A-Za-z0-9_.-]{1,100}", filename):
+                raise NeedReview("文件名无效。")
+            h["Content-Disposition"] = 'attachment; filename="' + filename + '"'
+        if gzip:
+            h["Content-Encoding"] = "gzip"
+        mime = "application/json" if gzip else MIME.get(f.suffix.lower(), "application/octet-stream")
+        return self.reply(200, f.read_bytes(), mime, h)
+
+    def content(self, maximum):
+        if self.headers.get("Transfer-Encoding"):
+            raise NeedReview("不支持流式请求。")
+        n = int(self.headers.get("Content-Length", "-1"))
+        if n < 0 or n > maximum:
+            raise NeedReview("文件超过限制。")
+        data = self.rfile.read(n)
+        if len(data) != n:
+            raise NeedReview("没有收到完整文件。")
+        return data
+
+    def body(self):
+        data = json.loads(self.content(100000))
+        if not isinstance(data, dict):
+            raise NeedReview("输入不是有效的配置。")
+        return data
+
+    def route(self):
+        host = self.headers.get("Host", "")
+        if host != self.server.origin[7:]:
+            return self.reply(403, {"error": "仅支持本机访问。"})
+        u = urlsplit(self.path)
+        if u.scheme or u.netloc:
+            return self.reply(400, {"error": "无效地址。"})
+        path = unquote(u.path)
+        parts = path.split("/")[1:]
+        if any("\\" in p or ".." in p or ":" in p or "\x00" in p for p in parts):
+            return self.reply(404, {"error": "无效路径。"})
+        get = self.command in ("GET", "HEAD")
+        m = self.server.manager
+        if get and path == "/":
+            html = (WEB / "index.html").read_text("utf8").replace("%%SESSION%%", self.server.token)
+            return self.reply(200, html, MIME[".html"])
+        if get and path == "/health":
+            return self.reply(
+                200, dict(app="lumimotion-atelier", instance=self.server.instance, version=VERSION)
+            )
+        if get and parts[0] == "ui":
+            return self.file(WEB.joinpath(*parts[1:]), WEB)
+        if not hmac.compare_digest(self.headers.get("X-Lumi-Session", ""), self.server.token):
+            return self.reply(403, {"error": "页面需要重新加载。"})
+        if not get and self.headers.get("Origin") != self.server.origin:
+            return self.reply(403, {"error": "来源校验失败。"})
+        if get and path == "/api/install-target":
+            return self.reply(200, dict(available=detect() is not None))
+        if get and path == "/api/state":
+            ready = HAS_WB and m.bridge.available()
+            return self.reply(
+                200,
+                dict(
+                    version=VERSION,
+                    projects=m.history(),
+                    workbench=ready,
+                    managed=HAS_WB,
+                    example=bool(self.server.samples),
+                    limits={"rh": [4, 8], "zzai": [2, 4]},
+                ),
+            )
+        if not get and path == "/api/import":
+            return self.reply(
+                201,
+                m.create(
+                    self.content(MAX_BYTES), unquote(self.headers.get("X-File-Title", "新立绘"))
+                ),
+            )
+        if not get and path == "/api/exit":
+            self.body()
+            if any(t.is_alive() for t in m.active.values()):
+                raise NeedReview("还有任务在执行。请先暂停或等候导出。")
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return self.reply(200, {"ok": True})
+        if len(parts) >= 3 and parts[:2] == ["api", "job"]:
+            key = parts[2]
+            if not get and parts[3:] == ["install"]:
+                data = self.body()
+                j = self.server.samples if key == "example" else m.load(key)
+                n = data.get("generation")
+                if (
+                    not j
+                    or data.get("confirm") != "install"
+                    or type(n) is not int
+                    or not 0 < n <= j["generation"]
+                ):
+                    raise NeedReview("需要明确选择已生成的模型和版本。")
+                root = SAMPLE if key == "example" else m.path(key)
+                source = (root / f"v{n}").resolve()
+                if source.parent != root.resolve():
+                    raise NeedReview("项目路径错误。")
+                result = install(source, data.get("profile"))
+                return self.reply(201, dict(installed=result.name))
+            if not get:
+                if len(parts) != 4 or key == "example":
+                    raise NeedReview("示例工程为只读，请用自己的立绘试制。")
+                data = self.body()
+                if parts[3] == "pause":
+                    m.pause(key)
+                    return self.reply(200, m.load(key))
+                secret = data.pop("secret", "")
+                return self.reply(202, m.launch(key, data, secret, parts[3]))
+            j = self.server.samples if key == "example" else m.load(key)
+            if not j:
+                return self.reply(404, {"error": "没有示例。"})
+            if len(parts) == 3:
+                return self.reply(200, j)
+            root = SAMPLE if key == "example" else m.path(key)
+            if len(parts) == 4 and parts[3] in PUBLIC:
+                return self.file(root / parts[3], root)
+            if len(parts) == 5 and parts[3] == "plate" and re.fullmatch(r"[a-z]+\.png", parts[4]):
+                return self.file(root.joinpath("plates", parts[4]), root)
+            if (
+                len(parts) >= 5
+                and re.fullmatch(r"v[1-9][0-9]{0,4}", parts[3])
+                and int(parts[3][1:]) <= int(j["generation"])
+            ):
+                dst = root / parts[3]
+                if len(parts) == 5 and parts[4] in DOWNLOADS:
+                    title = read(dst / "report.json")["folder"]
+                    return self.file(dst / parts[4], root, title + DOWNLOADS[parts[4]])
+                if parts[4:] == ["scene"]:
+                    return self.file(dst / "preview.json.gz", root, gzip=True)
+                if (
+                    len(parts) == 7
+                    and parts[4] == "texture"
+                    and re.fullmatch(r"[a-zA-Z0-9_-]+\.[0-9]+", parts[5])
+                    and re.fullmatch(r"texture_[0-9]+\.png", parts[6])
+                ):
+                    return self.file(dst / "model" / parts[5] / parts[6], root)
+        return self.reply(404, dict(error="入口不存在。"))
+
+    def handle_one(self):
+        try:
+            self.route()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+        except (NeedReview, CloudError) as e:
+            self.reply(422, dict(error=str(e)[:200]))
+        except (TypeError, KeyError, ValueError, UnicodeError, AttributeError):
+            self.reply(400, dict(error="请求内容无效，请检查文件或选项。"))
+        except Exception:
+            self.reply(500, dict(error="读取或写入失败，请检查本机磁盘空间和图片格式。"))
+
+    do_GET = do_POST = do_HEAD = handle_one
+
+
+def serve(manager, port=8768, launch=True):
+    try:
+        server = Service(manager, port)
+    except OSError:
+        url = f"http://{BASE}:{port}"
+        try:
+            with urlopen(url + "/health", timeout=2) as r:
+                info = json.load(r)
+            if info.get("instance") == app_hash(manager.home):
+                if launch:
+                    webbrowser.open(url)
+                print(url, flush=True)
+                return
+        except (OSError, ValueError):
+            pass
+        server = Service(manager, 0)
+    print(server.origin, flush=True)
+    if launch:
+        webbrowser.open(server.origin)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

@@ -1,0 +1,228 @@
+{
+  "id": "example",
+  "title": "凛",
+  "width": 832,
+  "height": 1248,
+  "matte": "alpha",
+  "status": "done",
+  "phase": "done",
+  "progress": 1.0,
+  "message": "模型就绪",
+  "engine": "example",
+  "tier": "fine",
+  "resolution": "1K",
+  "generation": 1,
+  "manual": {},
+  "adjust": {
+    "turn": 1.0,
+    "flow": 1.0,
+    "breath": 1.0,
+    "open": 1.0
+  },
+  "landmarks": {
+    "left": {
+      "x": 356.0,
+      "y": 259.5,
+      "w": 68.0,
+      "h": 41.0
+    },
+    "right": {
+      "x": 475.0,
+      "y": 260.5,
+      "w": 68.0,
+      "h": 39.0
+    },
+    "mouth": {
+      "x": 416.0,
+      "y": 336.0,
+      "w": 51.52,
+      "h": 22.491
+    },
+    "jaw": 383.38,
+    "head_top": 62.0,
+    "center": 415.5,
+    "shoulder": 447.64,
+    "waist": 834.39,
+    "distance": 119.0,
+    "certainty": 0.93,
+    "mode": "map"
+  },
+  "warnings": [],
+  "partial": false,
+  "report": {
+    "bytes": 2057088,
+    "meshes": 24,
+    "parameters": 38,
+    "deformers": 16,
+    "mic": 6,
+    "camera": 17,
+    "version": "0.4.0",
+    "name": "凛",
+    "folder": "LM_Avatar_d45a0bc4",
+    "width": 832,
+    "height": 1248,
+    "motions": 7,
+    "expressions": 4,
+    "textures": 1,
+    "motionNames": [
+      "Idle",
+      "Breeze",
+      "Nod",
+      "Turn",
+      "Wink",
+      "Speak",
+      "Wrist"
+    ],
+    "expressionNames": [
+      "Smile",
+      "Blush",
+      "Curious",
+      "Pout"
+    ],
+    "adjust": {
+      "turn": 1.0,
+      "flow": 1.0,
+      "breath": 1.0,
+      "open": 1.0
+    },
+    "physics": 5,
+    "analysis": {
+      "matte": "alpha",
+      "agreement": 0.9967,
+      "warnings": [],
+      "plates": {
+        "face": {
+          "used": true,
+          "overlap": 0.9838
+        },
+        "body": {
+          "used": true,
+          "overlap": 0.9969
+        },
+        "fringe": {
+          "used": true,
+          "overlap": 0.9825
+        },
+        "back": {
+          "used": true,
+          "overlap": 0.9751
+        },
+        "eyesR": {
+          "used": true
+        },
+        "eyesL": {
+          "used": true
+        }
+      },
+      "generated": [
+        "LidR",
+        "LidL",
+        "Mouth"
+      ],
+      "landmarks": {
+        "left": {
+          "x": 356.0,
+          "y": 259.5,
+          "w": 68.0,
+          "h": 41.0
+        },
+        "right": {
+          "x": 475.0,
+          "y": 260.5,
+          "w": 68.0,
+          "h": 39.0
+        },
+        "mouth": {
+          "x": 416.0,
+          "y": 336.0,
+          "w": 51.52,
+          "h": 22.491
+        },
+        "jaw": 383.38,
+        "head_top": 62.0,
+        "center": 415.5,
+        "shoulder": 447.64,
+        "waist": 834.39,
+        "distance": 119.0,
+        "certainty": 0.93,
+        "mode": "map"
+      },
+      "regions": {
+        "Back": 276315,
+        "Body": 301049,
+        "ArmR": 61017,
+        "ArmL": 61253,
+        "Face": 41286,
+        "Flush": 976,
+        "EyeR": 1752,
+        "IrisR": 908,
+        "LashR": 727,
+        "LidR": 430,
+        "EyeL": 1774,
+        "IrisL": 834,
+        "LashL": 786,
+        "LidL": 429,
+        "BrowR": 121,
+        "BrowL": 262,
+        "Lip": 1234,
+        "Mouth": 981,
+        "LockR": 36112,
+        "LockL": 36387,
+        "Fringe": 41434,
+        "PinL": 10355,
+        "HandR": 4809,
+        "HandL": 4748
+      },
+      "hands": {
+        "R": {
+          "wrist": [
+            99,
+            1060
+          ],
+          "palm": [
+            79,
+            1097
+          ],
+          "raised": false,
+          "radius": 20.575,
+          "tips": []
+        },
+        "L": {
+          "wrist": [
+            732,
+            1061
+          ],
+          "palm": [
+            752,
+            1101
+          ],
+          "raised": false,
+          "radius": 21.581,
+          "tips": []
+        }
+      },
+      "underpaintPixels": 437714,
+      "layers": 24
+    },
+    "vtsZipChecked": true,
+    "generatedFiles": {
+      "mic.zip": {
+        "bytes": 3045440,
+        "sha256": "e082cae64e8f88c30ad59da55a1796aba45b75d7c5990304b95775bc3d4b11dd"
+      },
+      "camera.zip": {
+        "bytes": 3045772,
+        "sha256": "e2a841625b78c74659d7d73107eb359a3d801f6389ef1053108badfba5e55a0a"
+      },
+      "art.psd": {
+        "bytes": 11448852,
+        "sha256": "411576f89d70020c1bac534b86459b692c1f3366bab90ea8dba01fe4624cdea0"
+      },
+      "parts.zip": {
+        "bytes": 3423675,
+        "sha256": "17041e5ff60d50fcced52612f8c924a7989b344662c69704cb97a536a95ceb52"
+      }
+    }
+  },
+  "tasks": {}
+}

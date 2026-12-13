@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="session" content="%%SESSION%%" />
+    <title>风笺 · LumiMotion Atelier</title>
+    <link rel="icon" href="/ui/mark.svg" />
+    <link rel="stylesheet" href="/ui/studio.css" />
+    <script defer src="/ui/rig.js"></script>
+    <script defer src="/ui/stage.js"></script>
+    <script defer src="/ui/app.js"></script>
+  </head>
+  <body>
+    <header id="header">
+      <button id="home" title="打开项目" aria-label="风笺 · 本机项目">
+        <img width="31" height="31" src="/ui/mark.svg" alt="" /><span class="brand">风笺</span
+        ><span class="en">Atelier</span>
+      </button>
+      <i class="rule"></i>
+      <button id="switch" title="切换项目">
+        <span id="projectName">正在载入</span><span id="tag" hidden></span><i data-icon="down"></i>
+      </button>
+      <div class="space"></div>
+      <div id="saved"><i data-icon="checkcircle"></i><span>本机保存</span></div>
+      <button class="square" id="help" title="使用指引与快捷键（?）" aria-label="使用指引与快捷键">
+        <i data-icon="help"></i>
+      </button>
+      <i class="rule"></i>
+      <button class="line" id="import"><i data-icon="upload"></i>导入立绘</button>
+      <button class="accent" id="export" disabled><i data-icon="box"></i>导出模型</button>
+      <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden />
+    </header>
+    <main>
+      <aside id="left" aria-label="部件和任务">
+        <div class="panel-title">
+          <h2 id="leftTitle">部件</h2>
+          <span id="count" class="count"></span>
+          <div class="space"></div>
+          <button id="collapse" class="square" title="折叠或展开全部" aria-label="折叠或展开全部">
+            <i data-icon="fold"></i>
+          </button>
+        </div>
+        <label id="find"
+          ><i data-icon="search"></i
+          ><input id="filter" autocomplete="off" placeholder="查找部件" type="search" aria-label="查找部件"
+        /></label>
+        <div id="layers" class="scroller"></div>
+        <div id="leftFoot" class="foot"></div>
+      </aside>
+      <section id="work">
+        <div id="stage" aria-label="模型画布">
+          <canvas id="draw"></canvas>
+          <img id="source" alt="" hidden draggable="false" />
+          <canvas id="guide"></canvas>
+          <div id="tools" class="float">
+            <button data-tool="live" class="on" title="模型预览（V）">
+              <i data-icon="cursor"></i><span>预览</span>
+            </button>
+            <button data-tool="mesh" title="查看网格（M）">
+              <i data-icon="mesh"></i><span>网格</span>
+            </button>
+            <button data-tool="marks" title="校准眼睛、嘴和下巴（K）">
+              <i data-icon="target"></i><span>定位</span>
+            </button>
+            <i class="rule"></i>
+            <button data-tool="pan" class="square" title="平移画布（H）" aria-label="平移">
+              <i data-icon="hand"></i>
+            </button>
+          </div>
+          <div id="display" class="float">
+            <button id="compare" class="square" title="切换原画（B）" aria-label="切换原画">
+              <i data-icon="compare"></i>
+            </button>
+            <button id="bg" class="square" title="切换画布背景" aria-label="切换画布背景">
+              <i data-icon="grid"></i>
+            </button>
+            <button id="focus" class="square" title="专注模式（F）" aria-label="专注模式">
+              <i data-icon="focus"></i>
+            </button>
+          </div>
+          <div id="mode" class="float">
+            <button data-fit="all">全图</button><button data-fit="half" class="on">半身</button
+            ><button data-fit="face">面部</button>
+          </div>
+          <div id="zoom" class="float">
+            <button id="minus" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
+            <button id="percent" title="恢复尺寸">100%</button>
+            <button id="plus" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
+            <i class="rule"></i
+            ><button id="fit" title="重置视图（0）" aria-label="重置视图"><i data-icon="fit"></i></button>
+          </div>
+          <div id="notice" hidden></div>
+          <div id="splash" hidden>
+            <img src="/ui/mark.svg" alt="" width="50" height="50" />
+            <p>从一张正面立绘开始</p>
+            <button class="accent" id="first">选择立绘</button>
+          </div>
+          <div id="loading"><span class="spin"></span><span id="loadText">准备画布</span></div>
+        </div>
+        <section id="timeline" aria-label="动作时间线">
+          <div class="transport">
+            <button class="square" id="prev" title="上一动作" aria-label="上一动作">
+              <i data-icon="prev"></i>
+            </button>
+            <button id="play" title="播放或暂停（空格）" aria-label="播放或暂停">
+              <i data-icon="play"></i>
+            </button>
+            <button class="square" id="next" title="下一动作" aria-label="下一动作">
+              <i data-icon="next"></i>
+            </button>
+            <div class="clock">
+              <span id="elapsed">00:00</span><span> / </span><span id="duration">00:00</span>
+            </div>
+            <div class="space"></div>
+            <label class="select compact"
+              ><i data-icon="wave"></i
+              ><select id="clip" aria-label="选择动作"></select
+              ><i data-icon="down"></i
+            ></label>
+            <label class="select compact"
+              ><select id="pace" aria-label="播放速度">
+                <option value=".25">0.25×</option>
+                <option value=".5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option></select
+              ><i data-icon="down"></i
+            ></label>
+            <button class="square on" id="repeat" title="循环（L）" aria-label="循环" aria-pressed="true">
+              <i data-icon="loop"></i>
+            </button>
+          </div>
+          <div
+            id="graph"
+            tabindex="0"
+            role="slider"
+            aria-label="播放位置"
+            aria-valuemin="0"
+            aria-valuenow="0"
+            aria-valuemax="16"
+          >
+            <canvas id="curve"></canvas>
+            <div id="needle"></div>
+          </div>
+        </section>
+        <div id="stageFoot" hidden></div>
+      </section>
+      <aside id="right" aria-label="模型检查器">
+        <nav id="tabs">
+          <button data-tab="act" class="on">试镜</button>
+          <button data-tab="params">参数</button>
+          <button data-tab="adjust">制模设置</button>
+        </nav>
+        <div id="inspector" class="scroller"></div>
+        <div id="rightFoot" class="foot"></div>
+      </aside>
+    </main>
+    <nav id="mobile">
+      <button data-mobile="left">部件</button><button class="on" data-mobile="work">画布</button
+      ><button data-mobile="right">设置</button>
+    </nav>
+    <div id="drop" hidden>松开鼠标，导入这张立绘</div>
+    <div id="toast" hidden role="status"></div>
+    <dialog id="sheet" aria-labelledby="sheetTitle">
+      <div class="sheet-title">
+        <h2 id="sheetTitle"></h2>
+        <div class="space"></div>
+        <button id="close" class="square" title="关闭" aria-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+  </body>
+</html>

@@ -1,0 +1,34 @@
+[
+  {
+    "name": "python",
+    "version": "3.13.17",
+    "file": "python-3.13.17-embed-amd64.zip",
+    "url": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
+    "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+    "size": 11441267
+  },
+  {
+    "name": "numpy",
+    "version": "2.2.6",
+    "file": "numpy-2.2.6-cp313-cp313-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/cb/3b/d58c12eafcb298d4e6d0d40216866ab15f59e55d148a5658bb3132311fcf/numpy-2.2.6-cp313-cp313-win_amd64.whl",
+    "sha256": "b0544343a702fa80c95ad5d3d608ea3599dd54d4632df855e4c8d24eb6ecfa1c",
+    "size": 12610885
+  },
+  {
+    "name": "pillow",
+    "version": "12.1.1",
+    "file": "pillow-12.1.1-cp313-cp313-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/3f/eb/b0834ad8b583d7d9d42b80becff092082a1c3c156bb582590fcc973f1c7c/pillow-12.1.1-cp313-cp313-win_amd64.whl",
+    "sha256": "344cf1e3dab3be4b1fa08e449323d98a2a3f819ad20f4b22e77a0ede31f0faa1",
+    "size": 7040108
+  },
+  {
+    "name": "opencv-python-headless",
+    "version": "4.12.0.88",
+    "file": "opencv_python_headless-4.12.0.88-cp37-abi3-win_amd64.whl",
+    "url": "https://files.pythonhosted.org/packages/f2/35/0858e9e71b36948eafbc5e835874b63e515179dc3b742cbe3d76bc683439/opencv_python_headless-4.12.0.88-cp37-abi3-win_amd64.whl",
+    "sha256": "86b413bdd6c6bf497832e346cd5371995de148e579b9774f8eba686dee3f5528",
+    "size": 38923559
+  }
+]

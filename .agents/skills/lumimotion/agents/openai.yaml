@@ -1,0 +1,8 @@
+interface:
+  display_name: "风笺 · 立绘制模"
+  short_description: "从一张立绘生成可试镜的分层模型与两套 VTube Studio 包"
+  icon_large: "./assets/mark.svg"
+  brand_color: "#C6314D"
+  default_prompt: "用 $lumimotion 检查这张立绘，先做本地草稿并导出 VTube Studio 包。"
+policy:
+  allow_implicit_invocation: true

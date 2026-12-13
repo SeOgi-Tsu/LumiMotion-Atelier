@@ -1,0 +1,158 @@
+"""Conservative palm detection on arm mattes.
+
+A well separated upward-facing hand may get five finger controls. A shorter
+visible palm can receive a wrist only. Uncertain or truncated silhouettes
+remain intact, rather than fabricating joints behind the source image.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import cv2 as cv
+import numpy as np
+
+from .vision import box, close, grow, parts, skinfield
+
+
+@dataclass
+class Palm:
+    side: str
+    raised: bool
+    area: np.ndarray
+    wrist: tuple
+    palm: tuple
+    radius: float
+    tips: list
+
+    def record(self):
+        return dict(
+            wrist=list(self.wrist),
+            palm=list(self.palm),
+            raised=self.raised,
+            radius=round(self.radius, 3),
+            tips=[list(p) for p in self.tips],
+        )
+
+
+def joints(area, d, raised):
+    # The maximum inscribed circle gives a stable palm centre. Look at local
+    # maxima in contour arc length, so close-by pixels on one fingertip
+    # cannot become separate digits.
+    dist = cv.distanceTransform(area.astype("uint8"), cv.DIST_L2, 5)
+    _, radius, _, p = cv.minMaxLoc(dist)
+    if not 0.105 * d <= radius <= 0.55 * d:
+        return None
+    if not raised:
+        return p, radius, []
+    contour = max(
+        cv.findContours(area.astype("uint8"), cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE)[0],
+        key=cv.contourArea,
+    )
+    q = contour.reshape(-1, 2)
+    delta = q - np.float32(p)
+    r = np.linalg.norm(delta, axis=1)
+    step = max(3, round(0.58 * radius))
+    peak = r.copy()
+    for i in range(1, step + 1):
+        np.maximum(peak, np.roll(r, i), out=peak)
+        np.maximum(peak, np.roll(r, -i), out=peak)
+    ids = np.where((peak == r) & (r > 1.43 * radius) & (delta[:, 1] < 0.36 * radius))[0]
+    keep = []
+    for k in sorted(ids, key=lambda i: -r[i]):
+        if all(np.linalg.norm(q[k] - q[i]) > 0.44 * radius for i in keep):
+            keep.append(k)
+    fingers = []
+    if len(keep) == 5:
+        keep.sort(key=lambda k: math.atan2(delta[k, 0], -delta[k, 1]))
+        angles = np.array([math.atan2(delta[k, 0], -delta[k, 1]) for k in keep])
+        gaps = np.diff(angles)
+        if (
+            (gaps > 0.123).all()
+            and (gaps < 1.5).all()
+            and angles[-1] - angles[0] > 0.89
+            and (r[keep] < 4.5 * radius).all()
+        ):
+            fingers = [tuple(map(int, q[k])) for k in keep]
+    return p, radius, fingers
+
+
+def find_palms(stack, arms):
+    if not arms.any() or stack.d < 37:
+        return {}
+    d = stack.d
+    yy, xx = stack.y, stack.x
+    r, g, b = [c.astype("int16") for c in cv.split(stack.rgb)]
+    warm = skinfield(stack.source) & (r - b >= 20) & (r > 160) & (stack.alpha > 98)
+    out = {}
+    for side, half in [("R", xx < stack.m.center), ("L", xx >= stack.m.center)]:
+        arm = arms & half
+        if not arm.any():
+            continue
+        x0, y0, w0, h0 = box(arm)
+        for raised in [True, False]:
+            if raised and y0 > stack.m.shoulder - 0.24 * d:
+                continue
+            bound = y0 if raised else y0 + h0 - 1
+            # A forearm disappearing through the canvas is not a wrist.
+            if bound <= 1 or bound >= stack.h - 2:
+                continue
+            sign = -1 if raised else 1
+            pigment = warm & arm & (r - g >= (14 if raised else 24)) & (abs(yy - bound) < 2.36 * d)
+            if not raised:
+                # Light cool-pink skin can be bluer than a warm cream sleeve.
+                # Select this case from a distal colour sample on the actual arm.
+                sample = arm & (abs(yy - bound + 0.52 * d) < 0.24 * d)
+                if (
+                    sample.sum() > 32
+                    and np.median((r - b)[sample]) < 27
+                    and np.median((r - g)[sample]) >= 15
+                ):
+                    pigment = (
+                        arm & (r > 149) & (r - g >= 12) & (r > b - 4) & (abs(yy - bound) < 2.15 * d)
+                    )
+            radius = max(1, round(d * 0.031))
+            mask = grow(grow(close(pigment, max(1, round(0.018 * d))), -radius), radius)
+            rows, index = parts(mask, max(40, int(0.086 * d * d)))
+            for i, (x, y, w, h, n), (cx, cy) in sorted(rows, key=lambda a: -a[1][-1]):
+                end = y if raised else y + h - 1
+                if (
+                    not 0.43 * d < max(w, h) < 2.27 * d
+                    or not 0.35 * d < min(w, h)
+                    or abs(end - bound) > 0.18 * d
+                ):
+                    continue
+                if not 0.22 < n / (w * h) < 0.92 or x <= 1 or x + w >= stack.w - 1:
+                    continue
+                core = index == i
+                seam = round(y + h - 0.16 * d if raised else y + 0.044 * d)
+                region = arm & grow(core, max(3, 0.206 * d)) & ((yy - seam) * sign >= 0)
+                if region.sum() < 0.135 * d * d:
+                    continue
+                # Hit the same connected finger/hand contour as the skin,
+                # not a nearby sleeve at the same height.
+                matches, ii = parts(region, max(16, int(0.06 * d * d)))
+                if not matches:
+                    continue
+                k = max(matches, key=lambda v: np.count_nonzero((ii == v[0]) & core))[0]
+                region = ii == k
+                near = np.where(region & (abs(yy - seam) <= max(1, round(0.038 * d))))[1]
+                if len(near) < 4 or np.ptp(near) > 0.94 * d or np.ptp(near) < 0.094 * d:
+                    continue
+                wrist = (int(np.median(near)), seam)
+                joint = joints(region, d, raised)
+                if joint is None:
+                    continue
+                p, rad, tips = joint
+                if (p[1] - wrist[1]) * sign < 0.11 * d or abs(p[0] - wrist[0]) > 0.77 * d:
+                    continue
+                if raised and len(tips) != 5:
+                    continue
+                if not raised and p[1] < stack.m.shoulder + 0.33 * d:
+                    continue
+                out[side] = Palm(side, raised, region, wrist, p, float(rad), tips)
+                break
+            if side in out:
+                break
+    return out

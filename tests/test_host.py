@@ -1,0 +1,107 @@
+"""The web UI stays local. No networking beyond the temporary loopback server."""
+
+import io
+import json
+import re
+import tempfile
+import threading
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
+
+from atelier.jobs import Manager
+from atelier.server import Service
+
+
+class Host(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.manager = Manager(cls.tmp.name)
+        cls.service = Service(cls.manager, 0)
+        cls.origin = cls.service.origin
+        cls.thread = threading.Thread(target=cls.service.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.client = build_opener(ProxyHandler({}))
+        with cls.client.open(cls.origin + "/", timeout=10) as f:
+            html = f.read().decode()
+            cls.page = html
+            cls.policy = f.headers["Content-Security-Policy"]
+            cls.token = re.search(r'<meta name="session" content="([^"]+)"', html).group(1)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.service.shutdown()
+        cls.service.server_close()
+        cls.thread.join(4)
+        cls.tmp.cleanup()
+
+    def issue(self, path, value=None, auth=True, origin=None, extra=None):
+        h = {"Origin": self.origin if origin is None else origin}
+        if auth:
+            h["X-Lumi-Session"] = self.token
+        if extra:
+            h.update(extra)
+        if value is not None and not isinstance(value, bytes):
+            value = json.dumps(value).encode()
+        req = Request(self.origin + path, data=value, headers=h)
+        try:
+            with self.client.open(req, timeout=20) as f:
+                return f.status, f.read()
+        except HTTPError as e:
+            with e:
+                return e.code, e.read()
+
+    def test_loopback(self):
+        self.assertIn("connect-src 'self'", self.policy)
+        self.assertNotIn("%%SESSION%%", self.page)
+        self.assertEqual(self.issue("/api/job/example", auth=False)[0], 403)
+        self.assertEqual(self.issue("/api/job/example/start", {})[0], 422)
+        self.assertEqual(
+            self.issue("/api/import", b"nothing", origin="https://unrelated.invalid")[0], 403
+        )
+        self.assertEqual(self.issue("/health", extra={"Host": "other.test"})[0], 403)
+        for url in [
+            "/api/job/example/%2e%2e/portrait.png",
+            "/ui/..%5cstudio.py",
+            "/api/job/example/v1/unknown",
+            "/api/job/example/v2/mic.zip",
+            "/api/job/example/project.json",
+            "/atelier/jobs.py",
+        ]:
+            self.assertEqual(self.issue(url)[0], 404, url)
+        self.assertEqual(self.issue("/api/import", b"bad image")[0], 422)
+
+    def test_example_endpoints(self):
+        status, state = self.issue("/api/job/example")
+        self.assertEqual(status, 200)
+        j = json.loads(state)
+        self.assertEqual(j["id"], "example")
+        self.assertFalse(j.get("workbench"))
+        self.assertFalse(j.get("tasks"))
+        self.assertNotIn(b"apiKey", state)
+        self.assertEqual(self.issue("/api/job/example/v1/scene")[0], 200)
+        status, model = self.issue("/api/job/example/v1/camera.zip")
+        self.assertEqual(status, 200)
+        self.assertIsNone(zipfile.ZipFile(io.BytesIO(model)).testzip())
+
+    def test_user_initiated_install_only(self):
+        home = Path(self.tmp.name) / "Live2DModels"
+        home.mkdir()
+        choice = dict(generation=1, profile="camera", confirm="install")
+        with patch("atelier.install.detect", return_value=home):
+            path = "/api/job/example/install"
+            self.assertEqual(self.issue(path, {})[0], 422)
+            self.assertEqual(self.issue(path, choice, auth=False)[0], 403)
+            self.assertEqual(self.issue(path, {**choice, "generation": 0})[0], 422)
+            self.assertEqual(list(home.iterdir()), [])
+            self.assertEqual(self.issue(path, choice)[0], 201)
+            self.assertEqual(self.issue(path, choice)[0], 422)
+            self.assertEqual(len(list(home.iterdir())), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

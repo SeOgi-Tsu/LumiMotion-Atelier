@@ -1,0 +1,56 @@
+# 风笺命令与计费范围
+
+下列示例在本 Skill 目录中执行。把示例盘符换成实际路径。全局参数 `--home` 放在子命令之前，同一项目保持相同目录。
+
+```powershell
+$Runner = (Resolve-Path .\scripts\run.ps1).Path
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner doctor
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner inspect "D:\画稿\星.png"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine local --out "D:\交付\星-草稿"
+```
+
+`--out` 指向尚不存在或空的文件夹。省略时从成功回执中的 `directory` 读取产物。模型目录本身是麦克风预设，摄像头预设在独立 ZIP 里。
+
+## 云端路径
+
+| 服务 | 参数 | 标准 base | 精拆 fine |
+| --- | --- | ---: | ---: |
+| RunningHub 会员积分 | `--engine rh` | 4 | 8 |
+| 已连接的工作台 | `--engine workbench` | 4 | 8 |
+| ZZAI | `--engine zzai` | 2 | 4 |
+
+数字表示整个项目最多创建的付费生成任务数。服务商决定实际费用。请求总金额有硬上限且无法确认足够时，先留在本地。精拆模式增加闭眼和说话口型。RH 先取分区，随后逐项补画。ZZAI 先取分区，再用 NB3 分层接口一次返回多层。ZZAI 只做过协议模拟测试。接受 1K 或 2K，未指定时优先 1K。下列两条为不同的付费方案，只执行已授权的一条。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine rh --tier fine --resolution 1K --allow 8 --out "D:\交付\星-RH"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿\星.png" --engine zzai --tier base --resolution 1K --allow 2 --out "D:\交付\星-ZZAI"
+```
+
+当 `doctor.managed` 为真，`rh` 自动走本机工作台。工作台离线时先恢复它。独立版从本机已有的 `RH_API_KEY` 或 `ZZAI_API_KEY` 获取密钥，也可使用用户自己操作的交互终端。不要自行检索电脑上的凭据。不要将密钥作为命令行参数、项目参数或日志输出。ZZAI 使用临时公网图片链接。上传副本会重新编码。
+
+## 恢复、导出和安装
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner list
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner show $Id
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner resume $Id --allow 8
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner salvage $Id
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner rebuild $Id --tune "D:\画稿\调整.json"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner export $Id --out "D:\交付\星-重绑"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner install $Id --profile mic
+```
+
+各命令独立使用。`resume` 沿用首次的任务数上限，不会增加额度。直连提交状态不明时先向服务商核实，仅可用 `--task-id 原任务号` 接回对应请求。工作台任务在工作台核实。暂停不能撤销服务商已经接收的任务。安装选择 `mic` 或 `camera`，只支持本机 Windows Steam 版。安装前需用户明确选择安装，已存在的模型目录会保留。
+
+## 定位与幅度
+
+`inspect` 返回的是工作画布坐标，单位为像素，原点在左上。画面左眼在角色自身右侧。只填写有把握的定位点。下方数值仅演示 JSON 格式，切勿照搬到别的图。幅度 1 为默认。
+
+```json
+{
+  "manual": {"left": [210, 190], "right": [328, 193], "mouth": [268, 264], "jaw": [268, 312]},
+  "adjust": {"turn": 0.85, "flow": 0.9, "breath": 1, "open": 1}
+}
+```
+
+`turn` 为 0.2–1.15，`flow` 为 0–1.42，`breath` 为 0–1.35，`open` 为 0.45–1.45。需要保持上版微调时先读 `show`，在原配置基础上修改。`rebuild` 只读取本地图片与部件。

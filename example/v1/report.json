@@ -180,12 +180,12 @@
  "vtsZipChecked": true,
  "generatedFiles": {
   "mic.zip": {
-   "bytes": 5570275,
-   "sha256": "cb11b26cd9492efb8248380f2c34c93af404177305ce11730865d3003b8cf6af"
+   "bytes": 5494120,
+   "sha256": "99947cb7e6d82a9ac1561b0a39779aa626c1471399688b37ffcdd08d5ec25a71"
   },
   "camera.zip": {
-   "bytes": 5570606,
-   "sha256": "86cba45bcd85f6449e5f57db9f11677ab3af7ad31e7ee8cc288a3d0be3d2f665"
+   "bytes": 5494441,
+   "sha256": "c8708f695f37a3b49aca73aa8636085ef5b4656c4056a0f86683f07b1438b4d0"
   },
   "art.psd": {
    "bytes": 34672652,

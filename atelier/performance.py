@@ -587,6 +587,7 @@ def vtube(stem, title, uid, axes, camera, tune=None):
         for k in "AIUEO":
             connect("元音 " + k, "Voice" + k, "Voice" + k, 0.02, 0.91, 0, 1, 5)
     namespace = uuid.uuid5(uuid.NAMESPACE_URL, "lumimotion/model/" + uid)
+    # Keyboard N0 and N9 have no on-screen button. VTS uses -1 for unassigned slots.
     for num, name, key in [
         (1, "点头", "Nod"),
         (2, "转头", "Turn"),
@@ -613,7 +614,7 @@ def vtube(stem, title, uid, axes, camera, tune=None):
                 Action=action,
                 File=path,
                 Folder="",
-                Triggers=dict(Trigger1="N" + str(num), Trigger2="", Trigger3="", ScreenButton=num),
+                Triggers=dict(Trigger1="N" + str(num), Trigger2="", Trigger3="", ScreenButton=num if num else -1),
                 IsGlobal=False,
                 IsActive=True,
                 Minimized=False,
@@ -631,7 +632,7 @@ def vtube(stem, title, uid, axes, camera, tune=None):
                 Action="TriggerAnimation",
                 File=stem + "_" + key + ".motion3.json",
                 Folder="",
-                Triggers=dict(Trigger1="N9", Trigger2="", Trigger3="", ScreenButton=0),
+                Triggers=dict(Trigger1="N9", Trigger2="", Trigger3="", ScreenButton=-1),
                 IsGlobal=False,
                 IsActive=True,
                 Minimized=False,
@@ -659,7 +660,7 @@ def vtube(stem, title, uid, axes, camera, tune=None):
             DraggingPhysicsStrength=33,
         ),
         HotkeySettings=dict(
-            UseOnScreenHotkeys=True,
+            UseOnScreenHotkeys=False,
             UseKeyboardHotkeys=True,
             SendOnScreenHotkeysToPC=True,
             OnScreenHotkeyAlpha=88,

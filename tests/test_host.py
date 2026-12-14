@@ -108,6 +108,15 @@ class Host(unittest.TestCase):
 
     def test_loopback(self):
         self.assertIn("connect-src 'self'", self.policy)
+        with patch.object(self.manager.bridge, "available", return_value=False):
+            registration = json.loads(self.issue("/api/state")[1])["registration"]
+        self.assertEqual(set(registration), {"rh", "zzai"})
+        self.assertEqual(
+            registration["rh"]["url"], "https://www.runninghub.ai/?inviteCode=rh-v1211"
+        )
+        self.assertEqual(registration["zzai"]["url"], "https://www.zzai.app/?s=lk8u.x")
+        self.assertEqual(self.issue("/ui/reel.js")[0], 200)
+        self.assertEqual(self.issue("/ui/signup.js")[0], 200)
         self.assertNotIn("%%SESSION%%", self.page)
         self.assertEqual(self.issue("/api/job/example", auth=False)[0], 403)
         self.assertEqual(self.issue("/api/job/example/start", {})[0], 422)

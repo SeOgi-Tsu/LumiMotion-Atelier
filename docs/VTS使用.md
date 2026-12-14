@@ -36,6 +36,8 @@ Windows Steam 常见路径为 `steamapps/common/VTube Studio/VTube Studio_Data/S
 
 网页试镜的数字 1–9 按表情栏当前排列选取。随附旧示例的表情较少。VTS 使用上表的热键。要自定义表情，在网页点 **另存表情**，把下载的 `.exp3.json` 放进模型目录。重新加载模型，检查表情列表并在 VTS 内绑定快捷键。
 
+**自己编的动作**　「编排动作 → 另存动作」会生成单独的 `.motion3.json`，没有自动分配热键。需要在 VTS 播放时，先备份模型，放入与当前角色匹配的模型目录，重新载入后在热键里选择播放动作并核对文件名。根据 [VTS 的热键说明](https://github.com/DenchiSoft/VTubeStudio/wiki/VTS-Model-Settings)，播放动画时会覆盖面捕。录真人跟随效果时请等动作播完。给其他角色使用前先核对参数 ID。
+
 ## 排错
 
 | 现象 | 检查方法 |

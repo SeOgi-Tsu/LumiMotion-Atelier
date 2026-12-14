@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
-from . import VERSION, facekit
+from . import VERSION, facekit, registration
 from .export import read
 from .install import detect, install
 from .jobs import HAS_WB, ROOT
@@ -216,6 +216,7 @@ class Handler(BaseHTTPRequestHandler):
                     workbench=ready,
                     managed=HAS_WB,
                     example=bool(self.server.samples),
+                    registration=registration.PROGRAMS,
                     limits={
                         "rh": [4, 8, 14],
                         "zzai": [2, 4, 10],
@@ -363,7 +364,7 @@ def studio_path(project=None, view="editor"):
         return "/#start"
     if project is None and view == "editor":
         return ""
-    if view not in ("editor", "face", "live", "intro") or not re.fullmatch(
+    if view not in ("editor", "face", "live", "intro", "reel") or not re.fullmatch(
         r"(?:[a-f0-9]{32}|example)", project or ""
     ):
         raise NeedReview("请使用 list 中的本机项目 ID。")

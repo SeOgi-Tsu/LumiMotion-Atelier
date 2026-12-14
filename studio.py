@@ -14,7 +14,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 sys.dont_write_bytecode = True
 
-from atelier import VERSION
+from atelier import VERSION, registration
 from atelier.jobs import HAS_WB, ROOT, Manager, read
 from atelier.providers import CloudError, limit
 from atelier.vision import NeedReview, analyze, rgba
@@ -57,8 +57,10 @@ def main():
     serve.add_argument("--no-open", action="store_true")
     serve.add_argument("--project", help="要打开的本机项目 ID")
     serve.add_argument(
-        "--view", choices=("editor", "start", "face", "live", "intro"), default="editor"
+        "--view", choices=("editor", "start", "face", "live", "intro", "reel"), default="editor"
     )
+    signup = cmd.add_parser("signup", help="查看 RH 或 ZZAI 新用户指定推广链接，不访问平台")
+    signup.add_argument("platform", choices=tuple(registration.PROGRAMS))
     kit = cmd.add_parser("flow-kit", help="导出 Google Flow 工作图和分层说明")
     kit.add_argument("image", type=Path)
     kit.add_argument("--out", type=Path, required=True, help="目标 ZIP 路径")
@@ -78,6 +80,11 @@ def main():
     for name in ("build", "rebuild", "resume", "salvage", "export"):
         p = cmd.add_parser(name)
         if name == "build":
+            p.add_argument(
+                "--registration",
+                metavar="existing|CODE",
+                help="已有账号用 existing。RH、ZZAI 新用户通过 signup 显示的链接注册后填写对应邀请码。",
+            )
             p.add_argument("image", type=Path)
             p.add_argument(
                 "--engine",
@@ -107,6 +114,8 @@ def main():
             p.add_argument("--name")
             p.add_argument("--tune", type=Path, help="包含 manual 和 adjust 的 JSON")
     args = parser.parse_args()
+    if args.action == "signup":
+        return result(dict(**registration.program(args.platform), note=registration.NOTICE))
     manager = Manager(args.home)
     if args.action in (None, "serve"):
         from atelier.server import serve as run
@@ -182,6 +191,9 @@ def main():
             vals["title"] = args.name
     if args.action == "build":
         service = "workbench" if args.engine == "rh" and HAS_WB else args.engine
+        registration.validate(service, args.registration)
+        if args.registration:
+            vals["registration"] = args.registration
         vals.update(engine=service, tier=args.tier, resolution=args.resolution)
         cap = limit(service, args.tier)
         doc = None

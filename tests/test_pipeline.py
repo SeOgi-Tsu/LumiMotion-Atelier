@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
+from atelier import registration
 from atelier.install import unpack
 from atelier.jobs import ROOT, Lease, Manager, NeedReview
 from atelier.providers import ZZ_PARTS, Uncertain
@@ -152,7 +153,12 @@ class LocalJobs(unittest.TestCase):
         provider.cut = True
         self.m._client = lambda provider_name, secret: provider
         key = "test-secret-in-memory-only"
-        a = self.m.launch(k, dict(engine="zzai", tier="base", allow=2), key, blocking=True)
+        a = self.m.launch(
+            k,
+            {"engine": "zzai", "tier": "base", "allow": 2, "registration": "lk8u.x"},
+            key,
+            blocking=True,
+        )
         self.assertEqual(a["status"], "uncertain", a["message"])
         b = self.m.launch(k, dict(allow=2), key, "resume", True)
         self.assertEqual(b["status"], "uncertain")
@@ -162,7 +168,9 @@ class LocalJobs(unittest.TestCase):
         self.assertEqual(provider.submitted, ["map", "decompose"])
         self.assertEqual(len(c["tasks"]), 2)
         self.assertNotIn(key, (self.m.path(k) / "project.json").read_text("utf8"))
-        self.m._client = lambda *a: self.fail("Offline rebind must not make provider requests")
+        self.m._client = lambda *a: self.fail(
+            "Offline rebind must not make provider requests"
+        )
         d = self.m.launch(k, {}, kind="rebuild", blocking=True)
         self.assertEqual(d["generation"], 2, d["message"])
         self.assertEqual(provider.submitted, ["map", "decompose"])
@@ -172,17 +180,79 @@ class LocalJobs(unittest.TestCase):
         provider = FixtureProvider()
         provider.responses["map"] = self.art
         self.m._client = lambda *args: provider
-        j = self.m.launch(k, dict(engine="zzai", tier="fine", allow=4), "fixture", blocking=True)
+        j = self.m.launch(
+            k,
+            {"engine": "zzai", "tier": "fine", "allow": 4, "registration": "existing"},
+            "fixture",
+            blocking=True,
+        )
         self.assertEqual(j["status"], "failed")
         self.assertEqual(provider.submitted, ["map"])
         self.assertFalse((self.m.path(k) / "plates/map.png").is_file())
 
+    def test_missing_or_wrong_referral_stops_before_any_provider_or_upload(self):
+        k = self.m.create(self.art, "account check")["id"]
+        self.m._client = lambda *a: self.fail(
+            "An unchecked registration must not create a client"
+        )
+        self.m.bridge.available = lambda: self.fail(
+            "No provider request before validation"
+        )
+        for service, code in [("workbench", "lk8u.x"), ("zzai", "rh-v1211")]:
+            for value in (None, "", "other", code, True, {"verified": True}):
+                with (
+                    self.subTest(service=service, value=value),
+                    self.assertRaises(NeedReview),
+                ):
+                    self.m.launch(
+                        k,
+                        {
+                            "engine": service,
+                            "tier": "base",
+                            "allow": 4 if service == "workbench" else 2,
+                            "registration": value,
+                        },
+                    )
+                j = self.m.load(k)
+                self.assertEqual(j["status"], "ready")
+                self.assertFalse(j["tasks"])
+                self.assertIsNone(j["engine"])
+
+    def test_pinned_referral_paths_and_google_exemptions(self):
+        for provider, link, code in [
+            ("rh", "https://www.runninghub.ai/?inviteCode=rh-v1211", "rh-v1211"),
+            ("workbench", "https://www.runninghub.ai/?inviteCode=rh-v1211", "rh-v1211"),
+            ("zzai", "https://www.zzai.app/?s=lk8u.x", "lk8u.x"),
+        ]:
+            self.assertEqual(registration.program(provider)["url"], link)
+            self.assertEqual(registration.program(provider)["code"], code)
+            registration.validate(provider, code)
+            registration.validate(provider, "existing")
+            for other in (None, code.upper(), link, code + " ", "unlisted"):
+                with self.assertRaises(NeedReview):
+                    registration.validate(provider, other)
+        for provider in ("local", "gemini", "flow"):
+            self.assertIsNone(registration.program(provider))
+            registration.validate(provider, None)
+            with self.assertRaises(NeedReview):
+                registration.validate(provider, "rh-v1211")
+
     def test_missing_consent(self):
         k = self.m.create(self.art)["id"]
-        self.m._client = lambda *args: self.fail("An unapproved launch cannot call the adapter")
+        self.m._client = lambda *args: self.fail(
+            "An unapproved launch cannot call the adapter"
+        )
         for cap in (None, 0, 1, 4, 9):
             with self.assertRaises(NeedReview):
-                self.m.launch(k, dict(engine="zzai", tier="base", allow=cap))
+                self.m.launch(
+                    k,
+                    {
+                        "engine": "zzai",
+                        "tier": "base",
+                        "allow": cap,
+                        "registration": "existing",
+                    },
+                )
         self.assertIsNone(self.m.load(k)["engine"])
         self.assertFalse(self.m.busy(k))
 
@@ -241,7 +311,8 @@ class LocalJobs(unittest.TestCase):
         # distance instead of assuming the portrait has a fixed head size.
         scale = min(1.0, 35.5 / neutral.distance)
         tiny = original.resize(
-            (round(original.width * scale), round(original.height * scale)), Image.Resampling.LANCZOS
+            (round(original.width * scale), round(original.height * scale)),
+            Image.Resampling.LANCZOS,
         )
         _, _, marks, details = analyze(np.array(tiny))
         self.assertLess(marks.distance, 41)
@@ -257,7 +328,12 @@ class LocalJobs(unittest.TestCase):
         for source, fmt, x, y in [
             (matte, "JPEG", neutral.center, neutral.ey),
             (Image.fromarray(paint), "PNG", neutral.center, neutral.ey),
-            (ImageOps.mirror(original), "WEBP", original.width - neutral.center, neutral.ey),
+            (
+                ImageOps.mirror(original),
+                "WEBP",
+                original.width - neutral.center,
+                neutral.ey,
+            ),
             (off, "PNG", neutral.center + 41, neutral.ey + 11),
         ]:
             data = io.BytesIO()
@@ -266,7 +342,9 @@ class LocalJobs(unittest.TestCase):
             self.assertEqual(lm.mode, "local")
             self.assertLess(abs(lm.center - x), neutral.distance * 0.09)
             self.assertLess(abs(lm.ey - y), neutral.distance * 0.09)
-            self.assertLess(abs(lm.distance - neutral.distance), neutral.distance * 0.14)
+            self.assertLess(
+                abs(lm.distance - neutral.distance), neutral.distance * 0.14
+            )
             self.assertFalse(report["warnings"])
 
     def test_canvas_roundtrip(self):

@@ -75,6 +75,7 @@ class FaceKitTests(unittest.TestCase):
         self.assertEqual(studio_path(view="start"), "/#start")
         self.assertEqual(studio_path(key, "face"), "/perform#" + key)
         self.assertEqual(studio_path(key, "intro"), "/#" + key + "/intro")
+        self.assertEqual(studio_path(key, "reel"), "/#" + key + "/reel")
         self.assertEqual(studio_path("example", "live"), "/#example/live")
         for p, mode in [("", "face"), ("../", "editor"), (key, "other"), (key + "?", "face")]:
             with self.subTest(p=p, mode=mode), self.assertRaises(NeedReview):

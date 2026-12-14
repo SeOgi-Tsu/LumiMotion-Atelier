@@ -67,6 +67,7 @@ all('i[data-icon]').forEach((el) => {
 });
 const session = document.querySelector('meta[name=session]').content;
 const clipNames = {
+  Reel: '动作组合',
   Idle: '自然呼吸',
   Breeze: '微风',
   Nod: '点头',
@@ -167,7 +168,9 @@ let state,
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let draftTitle = '',
   thumbCache = new Map();
-const current = () => scene?.motions[clip];
+let recipe = [],
+  assembled = null;
+const current = () => (clip === 'Reel' ? assembled?.motion : scene?.motions[clip]);
 const duration = () => current()?.Meta.Duration || 1;
 const layerText = (f) =>
   f.name
@@ -495,7 +498,11 @@ function changeClip(name) {
   elapsed = 0;
   $('clip').value = clip;
   if (
-    scene.motions[name].Curves.some((c) => /^Param(Arm|Wrist|Hand)/.test(c.Id)) &&
+    (name === 'Reel'
+      ? recipe.some((r) =>
+          ['Wrist', 'Wave', 'Like', 'Point', 'Show', 'One', 'Two', 'Three', 'Heart'].includes(r.clip),
+        )
+      : current().Curves.some((c) => /^Param(Arm|Wrist|Hand)/.test(c.Id))) &&
     mode !== 'all' &&
     name !== 'Idle' &&
     name !== 'Breeze'
@@ -508,6 +515,7 @@ function changeClip(name) {
 }
 function flip(step) {
   const names = Object.keys(scene.motions);
+  if (assembled) names.push('Reel');
   changeClip(names[(names.indexOf(clip) + step + names.length) % names.length]);
   play(true);
 }
@@ -525,6 +533,7 @@ function drawCurve() {
     b = h - 17,
     top = 5;
   const names = {
+    Reel: 'AngleX',
     Idle: 'Breath',
     Breeze: 'Wind',
     Nod: 'AngleY',
@@ -617,6 +626,7 @@ function frame(now) {
       $('elapsed').textContent = fmt(elapsed);
       $('graph').setAttribute('aria-valuenow', elapsed.toFixed(3));
       syncSliders();
+      showReelStatus();
     }
   }
   guides(v);
@@ -1088,6 +1098,188 @@ function resetPose() {
   changeExpression('');
   render();
 }
+/* A recipe is local to one revision. Never save video, authorization or a
+   model texture alongside the clip names. */
+function recipeId() {
+  return 'lumimotion.reel.' + job.id + '.' + job.generation;
+}
+function readRecipe() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(recipeId()));
+    Reel.plan(scene, rows);
+    return rows;
+  } catch {
+    return Reel.defaults(scene);
+  }
+}
+function titleOfClip(key) {
+  return clipNames[key] || key;
+}
+function showReelStatus() {
+  const n = $('reelNote');
+  if (!n || !recipe.length) return;
+  const id = clip === 'Reel' && assembled ? Reel.active(assembled.marks, elapsed) : -1;
+  const label =
+    id < 0
+      ? recipe.map((r) => titleOfClip(r.clip)).join('  /  ')
+      : id +
+        1 +
+        ' / ' +
+        recipe.length +
+        '　' +
+        titleOfClip(recipe[id].clip) +
+        (recipe[id].face ? ' · ' + (faces[recipe[id].face] || recipe[id].face) : '');
+  if (n.textContent !== label) {
+    n.textContent = label;
+    n.title = label;
+  }
+}
+function playRecipe(rows, save = false) {
+  const edition = Reel.compile(scene, rows);
+  recipe = rows.map(({ clip, face, speed }) => ({ clip, face, speed }));
+  assembled = edition;
+  if (save) {
+    try {
+      localStorage.setItem(recipeId(), JSON.stringify(recipe));
+    } catch {
+      toast('浏览器不允许记忆编排。建议另存动作文件。');
+    }
+  }
+  if (!$('clip').querySelector('option[value="Reel"]')) $('clip').add(new Option(clipNames.Reel, 'Reel'));
+  resetPose();
+  selectTool('live');
+  if (
+    !rows.some((r) =>
+      ['Wrist', 'Wave', 'Like', 'Point', 'Show', 'One', 'Two', 'Three', 'Heart'].includes(r.clip),
+    )
+  )
+    setFit('half');
+  changeClip('Reel');
+  play(true);
+  showReelStatus();
+  if (mobile.matches) chooseMobile('work');
+}
+function saveReel(edition) {
+  const data = new Blob([JSON.stringify(edition.motion)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(data);
+  a.download = job.report.folder + '_Sequence.motion3.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+function arrange() {
+  const rows = recipe.map((r) => ({ ...r }));
+  const options = Object.keys(scene.motions);
+  sheet(
+    '编排动作',
+    '<p class="note">用这个角色已有的动作排一段表演。相邻动作会平滑衔接，选「随动作」就保留原本的眼口变化。</p>' +
+      '<div class="sequence" id="score"></div><div class="seqFooter"><button id="addStep" class="line">＋ 加一段</button><button id="resetSteps" class="sub">恢复推荐</button><div class="space"></div><span id="runTime" role="status"></span></div>' +
+      '<p class="note">最多 8 段、60 秒。应用后只在当前浏览器保存编排。动作文件仅含参数曲线，镜头、录音、临时滑块和 VTS 包各自独立。</p>' +
+      '<div class="row">' +
+      btn('exportSteps', '另存动作', 'downfile', 'line') +
+      btn('applySteps', '应用并预览', 'play', 'accent') +
+      '</div>',
+  );
+  function durationNote() {
+    let ok = true;
+    try {
+      const list = Reel.plan(scene, rows);
+      $('runTime').textContent = rows.length + ' 段　' + list.duration.toFixed(2) + ' 秒';
+    } catch (e) {
+      ok = false;
+      $('runTime').textContent = e.message;
+    }
+    $('runTime').classList.toggle('invalid', !ok);
+    $('applySteps').disabled = $('exportSteps').disabled = !ok;
+    $('addStep').disabled = rows.length >= 8;
+  }
+  function paint(focusAt = -1) {
+    const area = $('score');
+    area.replaceChildren();
+    for (const [i, row] of rows.entries()) {
+      const line = document.createElement('div');
+      line.className = 'seqRow';
+      const idx = document.createElement('span');
+      idx.textContent = String(i + 1).padStart(2, '0');
+      line.append(idx);
+      function menu(label, field, choices) {
+        const el = document.createElement('select');
+        el.setAttribute('aria-label', '第 ' + (i + 1) + ' 段' + label);
+        for (const [key, name] of choices) el.add(new Option(name, key));
+        el.value = String(row[field]);
+        el.onchange = () => {
+          row[field] = field === 'speed' ? Number(el.value) : el.value;
+          durationNote();
+        };
+        line.append(el);
+      }
+      menu(
+        '动作',
+        'clip',
+        options.map((k) => [k, titleOfClip(k)]),
+      );
+      menu('表情', 'face', [
+        ['', '随动作'],
+        ...Object.keys(scene.expressions || {}).map((k) => [k, faces[k] || k]),
+      ]);
+      menu('速度', 'speed', [
+        [0.8, '0.8×'],
+        [1, '1×'],
+        [1.25, '1.25×'],
+      ]);
+      function control(title, icon, disabled, act) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.title = title;
+        b.textContent = icon;
+        b.setAttribute('aria-label', title + '第 ' + (i + 1) + ' 段');
+        b.disabled = disabled;
+        b.onclick = act;
+        line.append(b);
+      }
+      function switchBy(d) {
+        [rows[i], rows[i + d]] = [rows[i + d], rows[i]];
+        paint(i + d);
+      }
+      control('上移', '↑', !i, () => switchBy(-1));
+      control('下移', '↓', i === rows.length - 1, () => switchBy(1));
+      control('移除', '×', rows.length === 1, () => {
+        rows.splice(i, 1);
+        paint(Math.min(i, rows.length - 1));
+      });
+      area.append(line);
+    }
+    durationNote();
+    area.children[focusAt]?.querySelector('select')?.focus();
+  }
+  on('addStep', () => {
+    if (rows.length >= 8) return;
+    const key = options.find((k) => !rows.some((r) => r.clip === k) && k !== 'Idle') || options[0];
+    rows.push({ clip: key, face: '', speed: 1 });
+    paint(rows.length - 1);
+  });
+  on('resetSteps', () => {
+    rows.splice(0, rows.length, ...Reel.defaults(scene));
+    paint();
+  });
+  on('applySteps', () => {
+    try {
+      playRecipe(rows, true);
+      closeSheet();
+    } catch (e) {
+      $('runTime').textContent = e.message;
+    }
+  });
+  on('exportSteps', () => {
+    try {
+      saveReel(Reel.compile(scene, rows));
+    } catch (e) {
+      $('runTime').textContent = e.message;
+    }
+  });
+  paint();
+}
+
 function motionPanel() {
   const b = addPanel('表情', btn('resetPose', '重置', 'reset'));
   const e = document.createElement('div');
@@ -1115,6 +1307,24 @@ function motionPanel() {
     $('tuneReset')?.closest('section')?.scrollIntoView({ block: 'start' });
   });
   on('resetPose', resetPose);
+  if (recipe.length) {
+    const bar = addPanel('动作组合', btn('arrange', '编排动作', 'wave'));
+    bar.insertAdjacentHTML(
+      'beforeend',
+      '<div class="reelTools">' +
+        btn('reelPlay', '连播', 'play', 'line') +
+        '<span id="reelNote"></span></div>',
+    );
+    on('arrange', arrange);
+    on('reelPlay', () => {
+      try {
+        playRecipe(recipe);
+      } catch (e) {
+        toast(e.message);
+      }
+    });
+    showReelStatus();
+  }
   const m = addPanel('姿态', btn('release', '松开控制'));
   padRow(m);
   sliderList(m, [{ key: 'AngleZ', title: '头部倾斜' }, { key: 'BodyAngleX', title: '身体转向' }, 'Breath']);
@@ -1674,6 +1884,15 @@ async function copyPicture(refine) {
     button.disabled = false;
   }
 }
+function switchEngine(chosen) {
+  if (chosen === engine) return;
+  // A registration or key warning for the previous provider no longer applies.
+  clearTimeout(tid);
+  show('toast', false);
+  engine = chosen;
+  taskList();
+  switchTab('adjust', true);
+}
 function guideEngine() {
   const rows = [
     ['local', '第一次试做', '用本机保留整张底稿，单独做眼睛和嘴。免费试定位、试镜和 VTS 导入。'],
@@ -1722,10 +1941,7 @@ function guideEngine() {
     b.onclick = () => {
       const chosen = b.dataset.channel;
       closeSheet();
-      if (chosen === engine) return;
-      engine = chosen;
-      taskList();
-      switchTab('adjust', true);
+      switchEngine(chosen);
     };
 }
 function formPanel() {
@@ -1810,19 +2026,11 @@ function formPanel() {
       'beforeend',
       ready ? option('engine', opts, engine, '生成通道') : '<p class="note">' + engines[engine] + '</p>',
     );
-    if (ready)
-      on(
-        'engine',
-        () => {
-          engine = $('engine').value;
-          taskList();
-          switchTab('adjust', true);
-        },
-        'change',
-      );
+    if (ready) on('engine', () => switchEngine($('engine').value), 'change');
     if (engine === 'flow') {
       flowPanel(b);
     } else if (engine !== 'local') {
+      StudioSignup.mount(b, state, engine, job);
       if (direct(engine)) {
         b.insertAdjacentHTML(
           'beforeend',
@@ -1965,6 +2173,12 @@ function formPanel() {
   }
 }
 function confirmJob(kind) {
+  if (StudioSignup.needed(state, engine, job) && !StudioSignup.choice(state, engine, job)) {
+    toast('请先选「已有账号」，或通过指定推广链接完成注册并确认。', 6500);
+    document.querySelector('.signup')?.scrollIntoView({ block: 'center' });
+    document.querySelector('.have-account')?.focus({ preventScroll: true });
+    return;
+  }
   if (direct(engine) && !$('secret')?.value.trim()) {
     toast('请在右侧填入自己的 API Key。');
     $('secret')?.focus();
@@ -1988,6 +2202,13 @@ function confirmJob(kind) {
       ' · ' +
       resolution +
       ' · Nano Banana 3</p>' +
+      (StudioSignup.needed(state, engine, job)
+        ? '<p class="note">' +
+          (StudioSignup.choice(state, engine, job) === 'existing'
+            ? '使用已有账号'
+            : '新注册 · 已自行确认使用推广码 ' + escapeText(StudioSignup.choice(state, engine, job))) +
+          '</p>'
+        : '') +
       '<p>这张立绘的处理副本会发送给 ' +
       engines[engine] +
       '。' +
@@ -2051,7 +2272,8 @@ async function openJob(id, fresh) {
     draftTitle = j.title;
     history.replaceState(null, '', '#' + id);
     if (painter) painter.destroy();
-    painter = scene = null;
+    painter = scene = assembled = null;
+    recipe = [];
     thumbCache.clear();
     expressions.clear();
     engine = j.engine || (j.flowFiles?.length ? 'flow' : 'local');
@@ -2102,6 +2324,7 @@ async function openJob(id, fresh) {
     show('timeline', !!scene);
     show('stageFoot', !scene);
     if (scene) {
+      recipe = readRecipe();
       layerPanel();
       switchTab('act');
       $('clip').innerHTML = Object.keys(scene.motions)
@@ -2137,6 +2360,10 @@ async function submit(kind) {
     const data = { engine, tier, resolution, manual, adjust: tune, title: $('title')?.value || j.title };
     if (engine === 'flow' && ['start', 'resume'].includes(kind) && !localRecovery()) data.roles = flowRoles();
     if (paid) {
+      if (StudioSignup.needed(state, engine, j)) {
+        data.registration = StudioSignup.choice(state, engine, j);
+        if (!data.registration) throw Error('请先确认账号来源。');
+      }
       data.allow = maxJobs();
       if (direct(engine)) data.secret = $('secret')?.value.trim() || '';
       if ($('task')) data.task = $('task').value.trim();
@@ -2773,6 +3000,7 @@ async function start() {
             state.projects[0]?.id);
     if (first) {
       await openJob(first);
+      if (scene && room === 'reel' && first === suggested) playRecipe(recipe);
       if (scene && ['live', 'intro'].includes(room) && first === suggested)
         setTimeout(() => {
           $('openStage').click();

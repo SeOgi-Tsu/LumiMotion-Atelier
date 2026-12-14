@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
-from . import google_nb3
+from . import google_nb3, registration
 from .export import output, read, safe_title
 from .layers import separate
 from .locking import Lease
@@ -278,6 +278,7 @@ class Manager:
                     raise NeedReview("分辨率选项无效。")
                 if engine == "rh" and HAS_WB:
                     raise NeedReview("本工作目录配置了 RH 工作台，请切换至本机工作台通道。")
+                registration.validate(engine, values.get("registration"))
                 job.update(engine=engine, tier=tier, resolution=res, cap=limit(engine, tier))
             elif kind == "resume":
                 if job["engine"] is None or job["status"] in ("done", "ready"):
@@ -552,7 +553,9 @@ class Manager:
                 step.update(state="creating")
                 self.save(j)
                 try:
-                    images, receipt = client.submit(name, source.read_bytes(), ratio, j["resolution"])
+                    images, receipt = client.submit(
+                        name, source.read_bytes(), ratio, j["resolution"]
+                    )
                 except Declined:
                     step.update(state="rejected")
                     self.save(j)
@@ -662,7 +665,9 @@ class Manager:
                     for x in statuses
                     if x["state"] in ("running", "submitting", "downloading")
                 ]
-                heading = "、".join(doing[:2]) or ("分区验证" if mode == "smoke" else "等待 NB3 返回")
+                heading = "、".join(doing[:2]) or (
+                    "分区验证" if mode == "smoke" else "等待 NB3 返回"
+                )
                 emit("cloud", f"{heading} · 已完成 {n}/{cap}", 0.065 + 0.51 * n / cap)
                 if any(x["state"] == "uncertain" for x in statuses):
                     raise Uncertain("工作台有提交结果不明的请求，未重发。请先在工作台核对。")
@@ -699,7 +704,9 @@ class Manager:
                 (plates / (k + ".png")).exists() for k in targets
             ):
                 continue
-            emit("cloud", title + f" · 第 {idx + 1}/{len(names)} 项", 0.065 + 0.51 * idx / len(names))
+            emit(
+                "cloud", title + f" · 第 {idx + 1}/{len(names)} 项", 0.065 + 0.51 * idx / len(names)
+            )
             if not unit.get("id"):
                 if unit["state"] == "creating":
                     raise Uncertain("创建结果不明，已禁止重发。请先核对并填写原任务号。")

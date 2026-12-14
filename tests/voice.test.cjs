@@ -120,3 +120,21 @@ test('the opening chime is exactly eight seconds and has headroom', () => {
   const peak = sound.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
   assert.ok(peak > 0.01 && peak < 0.99);
 });
+test('a vertical opening keeps the scattered hair and garments in the portrait frame', () => {
+  const scene = JSON.parse(gunzipSync(readFileSync(own || join(root, 'example/v1/preview.json.gz'))));
+  const player = new ctx.LumiStage(scene);
+  for (const at of [2.98, 3.16, 3.3]) {
+    const cue = ctx.AtelierOpening.compose(scene, 720, 1280, at),
+      mesh = player.eval(cue.values);
+    cue.project(mesh);
+    for (const [i, m] of mesh.entries()) {
+      const layer = scene.layers[i];
+      if (!['back', 'veil', 'pin', 'bow', 'lock', 'charm'].includes(layer.role)) continue;
+      for (let k = 0; k < m.xy.length; k += 2) {
+        const x = m.xy[k] * cue.view.scale + cue.view.x,
+          y = m.xy[k + 1] * cue.view.scale + cue.view.y;
+        assert.ok(x >= 0 && x <= 720 && y >= 0 && y <= 1280, layer.id + ' outside stage at ' + at);
+      }
+    }
+  }
+});

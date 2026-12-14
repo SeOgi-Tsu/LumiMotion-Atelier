@@ -42,6 +42,40 @@ def verify_path(name):
         raise ValueError("Unexpected private file")
 
 
+def verify_assets(tree):
+    """Fail closed on unknown binary assets, frozen examples or user-session files."""
+    pins = json.loads(tree["tools/share-assets.json"])
+    # Only code, config and documentation may change without a dedicated asset review.
+    text_types = {".py", ".md", ".html", ".css", ".js", ".cjs", ".ps1", ".cmd", ".txt", ".yaml"}
+    standalone = {
+        ".gitignore",
+        ".gitattributes",
+        "LICENSE",
+        "runtime-lock.json",
+        "tools/share-assets.json",
+    }
+    for name, data in tree.items():
+        p = PurePosixPath(name)
+        if any(
+            part.casefold() in {".tracker", "projects", "private", "plates", "cache", "runtime"}
+            for part in p.parts
+        ):
+            raise ValueError("Private working directory in source " + name)
+        if name in pins:
+            if hashlib.sha256(data).hexdigest() != pins[name]:
+                raise ValueError("Asset changed since review " + name)
+            continue
+        if name.startswith(("example/", "ui/media/")) or (
+            name not in standalone and p.suffix.lower() not in text_types
+        ):
+            raise ValueError("Unreviewed file in distribution " + name)
+        if b"\0" in data:
+            raise ValueError("Unexpected binary in source " + name)
+        data.decode("utf-8")
+    if set(pins) - tree.keys():
+        raise ValueError("Missing reviewed assets")
+
+
 def source_tree():
     if git("status", "--porcelain", "--untracked-files=normal").strip():
         raise ValueError("Commit the intended changes first. Working files are never packaged.")
@@ -55,13 +89,24 @@ def source_tree():
             verify_path(name)
             if name not in FILES and not name.startswith(DIRS):
                 raise ValueError("Unexpected source path " + name)
-            if name.casefold().endswith((".pyc", ".exe", ".dll", ".key", ".pem", ".log", ".cmd.bak")):
+            if name.casefold().endswith(
+                (".pyc", ".exe", ".dll", ".key", ".pem", ".log", ".cmd.bak")
+            ):
                 raise ValueError("Unexpected runtime or key file")
             if (entry.external_attr >> 16) & 0o170000 == 0o120000:
                 raise ValueError("Symbolic links are not packaged")
             out[name] = repo.read(entry)
+    verify_assets(out)
     for name in (
         "studio.py",
+        "ui/perform.html",
+        "ui/perform.css",
+        "ui/perform.js",
+        "ui/face-map.js",
+        "ui/face-worker.js",
+        "ui/take.js",
+        "atelier/facekit.py",
+        "docs/面捕与录制.md",
         "ui/index.html",
         "atelier/assets/lbpcascade_animeface.xml",
         "ui/media/sakura.jpg",
@@ -115,6 +160,8 @@ def skill_files(src):
             "studio.py",
             "runtime-lock.json",
             "docs/Google.md",
+            "docs/面捕与录制.md",
+            "docs/动作验收.md",
             "docs/VTS使用.md",
             "docs/选型对照.md",
             "requirements.txt",

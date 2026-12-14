@@ -343,7 +343,14 @@ def separate_eyes(stack, img, feature, side, mask):
     name = "画面左眼" if side == "R" else "画面右眼"
     prop = dict(cx=round(float(center), 3), cy=round(float(cy), 3), radius=round(rad, 3))
     stack.add(
-        "Eye" + side, name + " · 眼白与睫线", "eye", left, top, np.dstack([base, alpha]), side, **prop
+        "Eye" + side,
+        name + " · 眼白与睫线",
+        "eye",
+        left,
+        top,
+        np.dstack([base, alpha]),
+        side,
+        **prop,
     )
     stack.add(
         "Iris" + side,
@@ -410,7 +417,9 @@ def cut(stack):
             if name not in s.manual:
                 e.y += 0.053 * d
                 e.x += d * (-0.043 if e is M.left else 0.043)
-            face |= (np.abs((X - e.x) / e.w) / 0.592) ** 3 + (np.abs((Y - e.y) / e.h) / 0.60) ** 3 < 1
+            face |= (np.abs((X - e.x) / e.w) / 0.592) ** 3 + (
+                np.abs((Y - e.y) / e.h) / 0.60
+            ) ** 3 < 1
     front = (l == FRONT) & ~face
     pin = (l == PIN) & (Y < M.shoulder + 1.1 * d) & (abs(u) < 2.12)
     pin = keep(pin, max(6, int(d * d * 0.0012)))
@@ -494,7 +503,10 @@ def cut(stack):
             band = abs(ry - hip) < np.min(abs(ry - hip)) + 0.38 * d
             pivot = [int(np.median(rx[band])), int(np.median(ry[band]))]
         else:
-            pivot = [int(ax if sign == 1 else ax + aw), int(np.clip(M.waist + 0.78 * d, ay, ay + ah))]
+            pivot = [
+                int(ax if sign == 1 else ax + aw),
+                int(np.clip(M.waist + 0.78 * d, ay, ay + ah)),
+            ]
         s.image(
             "Tail",
             "尾巴 · 尾根与尾尖",
@@ -794,6 +806,7 @@ def cut(stack):
         fr = fr.copy()
     remove = np.zeros_like(face)
     eyes = []
+    fitted_lashes = set()
     brows = []
     for e, side in [(M.left, "R"), (M.right, "L")]:
         sx = (X - e.x) / e.w
@@ -810,9 +823,13 @@ def cut(stack):
             shape = region
         shape &= (face | core) & zone
         if "map" not in s.extra:
-            from .eyes import local_eye
+            from .eyes import fit_local_lashes, local_eye
 
-            measured = local_eye(stack, e, side)
+            measured = fit_local_lashes(stack, e, side)
+            if measured is not None:
+                fitted_lashes.add(side)
+            else:
+                measured = local_eye(stack, e, side)
             if measured is not None:
                 shape = measured
         browmask = (l == BROW) & (abs(sx) < 0.65) & (sy < -0.54) & (sy > -1.44)
@@ -909,10 +926,33 @@ def cut(stack):
                 & ~grow(changes[sl], max(1, d * 0.017))
                 & (target[..., 0] >= target[..., 1])
             )
+            if fitted_lashes:
+                # Sample actual cheeks and forehead rather than adjacent pale
+                # bangs when restoring the skin exposed during a blink.
+                pixel = target.astype("float32")
+                warmth = pixel[..., 0] - pixel[..., 2]
+                reliable = (
+                    ok & (warmth >= min(4, float(skin[0] - skin[2]) * 0.35)) & (near_color < 49)
+                )
+                if np.count_nonzero(reliable) > max(60, 0.024 * d * d):
+                    ok = reliable
+                    skin = np.median(target[ok], axis=0)
             radius = max(2.2, d * 0.165)
             den = soft(ok, radius)
             accum = cv.GaussianBlur(target.astype("float32") * ok[..., None], (0, 0), radius)
             local = (accum + skin * 0.021) / (den[..., None] + 0.021)
+            if fitted_lashes:
+                # Use the true neighbouring colour to continue hair over the
+                # pointed wing. Use the cheek estimate under the iris itself.
+                xx = np.arange(x, x + w, dtype="float32")[None, :]
+                match = np.minimum.reduce(
+                    [
+                        np.clip((0.465 - direction * (xx - eye.x) / eye.w) / 0.164, 0, 1)
+                        for eye, label, direction in [(M.left, "R", -1), (M.right, "L", 1)]
+                        if label in fitted_lashes
+                    ]
+                )
+                local = fixed.astype("float32") + (local - fixed) * match[..., None]
             lipmask = grow(mouth_area[sl], max(3, round(0.028 * d)))
             fixed[~lipmask] = u8(local[~lipmask])
     if face_plate is not None:
@@ -981,7 +1021,19 @@ def cut(stack):
             r = max(5, round(0.498 * e.h))
             colors = s.rgb[eye_mask > 100]
             color = np.percentile(colors, 12, axis=0) if len(colors) > 1 else [59, 32, 48]
-            tile = contour_eyelid(q, r, color)
+            if side in fitted_lashes:
+                from .eyes import resting_lash
+
+                band = (eye_mask > 140) & (Y < e.y + 0.005 * d)
+                tones = s.rgb[band]
+                if len(tones):
+                    light = tones @ np.float32([0.299, 0.587, 0.114])
+                    color = np.median(tones[light <= np.percentile(light, 29)], axis=0)
+                q = max(12, round(e.w * 1.034))
+                r = max(7, round(e.h * 0.534))
+                tile = resting_lash(q, r, color, side)
+            else:
+                tile = contour_eyelid(q, r, color)
             tag = "procedural"
         s.add(
             "Lid" + side,

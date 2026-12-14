@@ -127,7 +127,7 @@
       data,
     };
   }
-  const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const pause = () => window.scheduler?.yield?.() ?? new Promise((resolve) => setTimeout(resolve, 0));
   async function encode(canvas, buffer, render, task) {
     const fps = 60;
     const width = canvas.width,

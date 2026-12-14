@@ -1,12 +1,14 @@
 # 导入 VTube Studio
 
+可以先在 [Studio 面捕台](面捕与录制.md) 试演和录制。进入 VTS 前请先在网页点 **关闭摄像头**。两边各自做一次正视校准。网页录像、动作轨和 VTS 模型分别保存。
+
 ## 想录一段口播
 
 选 **麦克风口播版**。它默认待机循环为 16 秒，调整待机速度后时长会变化，麦克风音量驱动嘴巴开合，元音信号细调唇形。桌面版 VTS 里先选择自己的麦克风，再启用唇形同步。如果希望使用五个元音，选择高级唇形同步，并用正常说话音量完成校准。保持安静时嘴应合拢，讲话时应该有大小开合。详见 [VTS 唇形同步说明](https://github.com/DenchiSoft/VTubeStudio/wiki/Lipsync)。
 
 ## 想跟随真人头部动作
 
-选 **摄像头面捕版**。在 VTS 中启用追踪，保持正视并按提示校准。先看两眼是否正常睁开，再试眨眼、视线、眉高和开口。跟踪版没有持续播放的头部待机动作，避免和面捕争夺同一个参数。丢失追踪时才启用待机。详见 [VTS 模型设置](https://github.com/DenchiSoft/VTubeStudio/wiki/VTS-Model-Settings)。
+选 **摄像头面捕版**。在 VTS 中启用追踪，保持正视并按提示校准。先看两眼是否正常睁开，再试眨眼、视线、眉高和开口。跟踪版没有持续播放的头部待机动作，避免和面捕争夺同一个参数。丢失追踪时才启用待机。可先看[官方相机与追踪设置](https://github.com/DenchiSoft/VTubeStudio/wiki/VTube-Studio-Settings)，再核对 [VTS 模型设置](https://github.com/DenchiSoft/VTubeStudio/wiki/VTS-Model-Settings)。
 
 ## 安装模型
 

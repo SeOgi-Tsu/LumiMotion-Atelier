@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from atelier import facekit
 from atelier.jobs import Manager
 from atelier.server import Handler, Service
 
@@ -73,6 +74,37 @@ class Host(unittest.TestCase):
                     self.assertTrue(h.close_connection)
                     h.send_response.assert_called_once_with(status)
                     stop.assert_called_once()
+
+    def test_face_stage_permissions_and_explicit_setup(self):
+        with patch("atelier.facekit.prepare", return_value={"ready": True}) as install:
+            for path in ("/", "/perform", "/ui/face-worker.js", "/ui/perform.html"):
+                with self.client.open(self.origin + path, timeout=10) as page:
+                    perm = page.headers["Permissions-Policy"]
+                    csp = page.headers["Content-Security-Policy"]
+                    self.assertIn("connect-src 'self'", csp)
+                    self.assertEqual("camera=(self)" in perm, path == "/perform")
+                    self.assertEqual("microphone=(self)" in perm, path == "/perform")
+                    self.assertEqual(
+                        "wasm-unsafe-eval" in csp, path in ("/perform", "/ui/face-worker.js")
+                    )
+                    if path == "/perform":
+                        html = page.read().decode()
+                        self.assertIn('id="startCam"', html)
+                        self.assertNotIn("%%SESSION%%", html)
+            endpoint = "/api/face-kit"
+            choice = {"install": facekit.BUNDLE}
+            self.assertEqual(self.issue(endpoint, auth=False)[0], 403)
+            self.assertEqual(self.issue(endpoint, choice, auth=False)[0], 403)
+            self.assertEqual(
+                self.issue(endpoint, choice, origin="https://unrelated.invalid")[0], 403
+            )
+            self.assertEqual(self.issue(endpoint, {"install": "latest"})[0], 422)
+            self.assertFalse(json.loads(self.issue(endpoint)[1])["ready"])
+            for item in ["face_landmarker.task", "unknown", "%2e%2e/project.json"]:
+                self.assertEqual(self.issue("/face-runtime/" + item)[0], 404)
+            install.assert_not_called()
+            self.assertEqual(self.issue(endpoint, choice)[0], 200)
+            install.assert_called_once_with(self.manager.home)
 
     def test_loopback(self):
         self.assertIn("connect-src 'self'", self.policy)

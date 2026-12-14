@@ -12,19 +12,60 @@ from types import SimpleNamespace
 import numpy as np
 
 from atelier import flow, google_nb3, providers, retouch
+from atelier.eyes import fit_local_lashes, resting_lash
 from atelier.hands import resting_fingers
 from atelier.jobs import settings
 from atelier.moc import Axis
 from atelier.performance import motions, opening, physics, vtube
 from atelier.prompts import DETAIL, MULTI, NAMES, PROMPTS, TIERS
-from atelier.vision import NeedReview, png
+from atelier.vision import Eye, NeedReview, png
+
+
+class LocalBlink(unittest.TestCase):
+    def test_lid_has_mirrored_outer_tips_and_transparent_corners(self):
+        left = resting_lash(85, 25, [65, 32, 47], "L")
+        right = resting_lash(85, 25, [65, 32, 47], "R")
+        np.testing.assert_array_equal(left, right[:, ::-1])
+        a = right[..., 3]
+        self.assertEqual(a.max(), 255)
+        self.assertEqual(a[0].max(), 0)
+        self.assertGreater(a[:, :36].sum(), a[:, -36:].sum())
+
+    def test_ink_fit_ignores_fringe_and_respects_manual_center(self):
+        # A high contrast connected curve, a lower colour edge and a pale
+        # vertical stroke just beyond the outer corner.
+        rgb = np.full((130, 150, 3), [249, 211, 218], np.uint8)
+        y, x = np.ogrid[:130, :150]
+        rgb[40:89, 28:43] = (198, 186, 236)
+        rgb[54:79, 56:94] = (245, 243, 252)
+        rgb[54:79, 62:88] = (96, 186, 253)
+        top = 48 + 13 * ((x - 75) / 30) ** 2
+        rgb[(abs(x - 75) <= 30) & (y >= top) & (y <= top + 6)] = (55, 31, 44)
+        stack = SimpleNamespace(
+            rgb=rgb,
+            alpha=np.full(rgb.shape[:2], 255, np.uint8),
+            d=110,
+            w=150,
+            h=130,
+            manual={"left": [72, 64]},
+        )
+        e = Eye(72, 64, 76, 46)
+        mask = fit_local_lashes(stack, e, "R")
+        self.assertIsNotNone(mask)
+        self.assertFalse(mask[:, :42].any())
+        self.assertTrue(mask[75, 76])
+        self.assertEqual((e.x, e.y), (72, 64))
+        rgb[:] = 246
+        self.assertIsNone(fit_local_lashes(stack, e, "R"))
 
 
 def fixture_axes():
     axes = {}
     for k in "AngleX AngleY AngleZ BodyAngleX BodyAngleY BodyAngleZ EyeROpen EyeLOpen EyeBallX EyeBallY MouthOpenY MouthWidth Tongue Breath HairFront HairSide HairSideTip HairBack HairBackTip PinSwing Wing Pendant Hem Ribbon RibbonTip Sleeve Veil Wind Shoulder WristR RelaxR DigitR1 DigitR2 DigitR3".split():
         bound = 30 if k.startswith("Angle") else 10 if k.startswith("BodyAngle") else 1
-        keys = (0, 1) if k in ("Breath", "MouthOpenY", "EyeROpen", "EyeLOpen") else (-bound, 0, bound)
+        keys = (
+            (0, 1) if k in ("Breath", "MouthOpenY", "EyeROpen", "EyeLOpen") else (-bound, 0, bound)
+        )
         default = 1 if k.endswith("Open") else 0.5 if k == "Breath" else 0
         key = "Param" + k
         axes[key] = Axis(key, k, "test", keys, default)
@@ -140,7 +181,9 @@ class Recovery(unittest.TestCase):
             self.assertNotIn("corrections", doc)
             retouch.stage(root, doc, (1, "PinL", png(corrected)))
             layer = SimpleNamespace(id="PinL", bounds=item["bounds"], pixels=original.copy())
-            stack = SimpleNamespace(w=64, h=96, data=[layer], report={"regions": {}, "warnings": []})
+            stack = SimpleNamespace(
+                w=64, h=96, data=[layer], report={"regions": {}, "warnings": []}
+            )
             retouch.apply(root, doc, stack)
             self.assertTrue(np.array_equal(layer.pixels, corrected))
             self.assertEqual(stack.report["corrections"], ["PinL"])

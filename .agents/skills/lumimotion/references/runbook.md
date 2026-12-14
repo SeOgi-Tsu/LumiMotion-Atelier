@@ -11,6 +11,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner build "D:\画稿
 
 `--out` 指向尚不存在或空的文件夹。省略时从成功回执中的 `directory` 读取产物。模型目录本身是麦克风预设，摄像头预设在独立 ZIP 里。
 
+## 打开工作室、试演和录制
+
+`$Id` 取自本机 `list` 或成功的制作回执。工作室使用同一个 `--home`。不同命令独立使用。第一份服务会保持运行，在另一终端调用同一服务可以打开不同页面。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner serve --view start
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner serve --project $Id --view editor
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner serve --project $Id --view intro
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner serve --project $Id --view live
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner face-kit
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Runner serve --project $Id --view face
+```
+
+`face-kit` 是只读检查。如需预装，在用户同意下载约 25 MiB 的识别文件后执行 `face-kit --install`。有完整目录时用 `face-kit --from-dir 路径`。摄像头试演先校准，再选横竖画幅。默认不录声音。需要时让用户自己在录制框勾选麦克风，三秒倒计时后用十二秒转头、眨眼、自我介绍、合嘴和微笑。请在关页前保存原片、动作轨和可选的独立声音。逐帧重绘只使用已有的表演数据。正式使用 VTS 前关闭网页摄像头。
+
 ## 云端路径
 
 | 服务 | 参数 | 标准 base | 精拆 fine | 直播精修 pro |

@@ -1616,8 +1616,7 @@ function summaryPanel() {
       '</dd><dt>制作方式</dt><dd>' +
       (sample()
         ? 'RH 精拆'
-        : engines[engine] +
-          (['local', 'flow', 'authored'].includes(engine) ? '' : ' · ' + levelName(tier))) +
+        : engines[engine] + (['local', 'flow', 'authored'].includes(engine) ? '' : ' · ' + levelName(tier))) +
       '</dd>' +
       '<dt>模型</dt><dd>' +
       r.meshes +
@@ -1647,26 +1646,32 @@ function summaryPanel() {
   on('modelExport', exportsDialog);
   if (!sample()) {
     const old = job.generation > 1 ? btn('versions', '导出历史版本', 'clock', 'line') : '';
-    b.insertAdjacentHTML(
-      'beforeend',
-      old +
-        btn('duplicate', engine === 'local' ? '用这张图新建云端项目' : '使用原图另建项目', 'plus', 'line'),
-    );
-    on('versions', versionsDialog);
-    on('duplicate', async () => {
-      const prior = { ...manual };
-      try {
-        const source = await blob(sid(job.id) + '/portrait.png');
-        await importFile(source, job.title + ' · 副本');
-        if (job.status === 'ready') {
-          manual = prior;
-          switchTab('adjust');
-          render();
-        }
-      } catch (e) {
-        toast(e.message);
-      }
-    });
+    if (old) {
+      b.insertAdjacentHTML('beforeend', old);
+      on('versions', versionsDialog);
+    }
+    if (job.engine !== 'local') {
+      b.insertAdjacentHTML('beforeend', btn('duplicate', '使用原图另建项目', 'plus', 'line'));
+      on('duplicate', () => copyPicture(false));
+    }
+  }
+}
+async function copyPicture(refine) {
+  if (isSending) return;
+  const previous = job,
+    button = $(refine ? 'refine' : 'duplicate');
+  button.disabled = true;
+  try {
+    const image = await blob(sid(previous.id) + '/portrait.png');
+    if (previous !== job) return;
+    const defaults = { manual: structuredClone(manual) };
+    if (refine) Object.assign(defaults, { adjust: { ...tune }, tier: 'pro', resolution: '2K' });
+    const copy = await importFile(image, previous.title + (refine ? ' · 精修' : ' · 副本'), defaults);
+    if (refine && copy && job?.id === copy.id) guideEngine();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    button.disabled = false;
   }
 }
 function guideEngine() {
@@ -1728,6 +1733,15 @@ function formPanel() {
     done = job.status === 'done',
     running = !terminal(job),
     r = $('rightFoot');
+  if (done && job.engine === 'local' && !sample()) {
+    const upgrade = addPanel('继续补画');
+    upgrade.insertAdjacentHTML(
+      'beforeend',
+      '<p class="note">保留这份草稿。带着原图、定位和手感另建项目，再选拆件服务。确认前不会上传。</p>' +
+        btn('refine', '用原图另建精修项目', 'plus', 'line wide'),
+    );
+    on('refine', () => copyPicture(true));
+  }
   if (done) summaryPanel();
   if (done && job.authored) {
     tuneControls();
@@ -1781,10 +1795,7 @@ function formPanel() {
     }
   }
   if (localRecovery())
-    addPanel('本地恢复').insertAdjacentHTML(
-      'beforeend',
-      '<p class="note">仅使用已下载的部件继续绑定。</p>',
-    );
+    addPanel('本地恢复').insertAdjacentHTML('beforeend', '<p class="note">仅使用已下载的部件继续绑定。</p>');
   if (!done && !localRecovery()) {
     const b = addPanel(ready ? '生成通道' : '原任务通道', ready ? btn('howChoose', '怎么选', 'help') : '');
     if (ready) on('howChoose', guideEngine);
@@ -2016,7 +2027,8 @@ function setHeader() {
   $('saved').lastElementChild.textContent = sample() ? '只读示例' : job ? '本机保存' : '本机运行';
   $('export').disabled = !edited();
   $('openStage').disabled = !scene;
-  document.title = (job?.title ? job.title + ' · ' : '') + '风笺 Atelier';
+  $('openFace').disabled = !scene;
+  document.title = (job?.title ? job.title + ' · ' : '') + '风笺 Studio';
 }
 async function openJob(id, fresh) {
   const key = ++token;
@@ -2042,9 +2054,7 @@ async function openJob(id, fresh) {
     painter = scene = null;
     thumbCache.clear();
     expressions.clear();
-    engine =
-      j.engine ||
-      (j.flowFiles?.length ? 'flow' : state.managed ? (state.workbench ? 'workbench' : 'local') : 'rh');
+    engine = j.engine || (j.flowFiles?.length ? 'flow' : 'local');
     tier = j.tier;
     resolution = j.resolution;
     manual = { ...j.manual };
@@ -2059,6 +2069,7 @@ async function openJob(id, fresh) {
     $('filter').value = '';
     closed = new Set();
     $('layers').scrollTop = 0;
+    document.body.classList.remove('begin');
     show('splash', false);
     show('timeline', false);
     show('stageFoot', true);
@@ -2087,6 +2098,7 @@ async function openJob(id, fresh) {
     });
     $('compare').disabled = !scene;
     $('openStage').disabled = !scene;
+    $('openFace').disabled = !scene;
     show('timeline', !!scene);
     show('stageFoot', !scene);
     if (scene) {
@@ -2123,8 +2135,7 @@ async function submit(kind) {
   try {
     const paid = !localRecovery() && maxJobs() && ['start', 'resume'].includes(kind);
     const data = { engine, tier, resolution, manual, adjust: tune, title: $('title')?.value || j.title };
-    if (engine === 'flow' && ['start', 'resume'].includes(kind) && !localRecovery())
-      data.roles = flowRoles();
+    if (engine === 'flow' && ['start', 'resume'].includes(kind) && !localRecovery()) data.roles = flowRoles();
     if (paid) {
       data.allow = maxJobs();
       if (direct(engine)) data.secret = $('secret')?.value.trim() || '';
@@ -2180,7 +2191,7 @@ function chooseFile() {
   $('file').value = '';
   $('file').click();
 }
-async function importFile(file, name = '') {
+async function importFile(file, name = '', defaults = null) {
   if (!file || isSending) return;
   if (file.size > 30 * 1024 * 1024) {
     toast('请选择 30 MB 以内的 PNG、JPEG 或 WebP。');
@@ -2198,7 +2209,11 @@ async function importFile(file, name = '') {
     const j = await request('/api/import', file, 'json', {
       'X-File-Title': encodeURIComponent(title.slice(0, 90)),
     });
+    // New controls stay editable until the ordinary, explicit submit action.
+    // Never copy agreement fields, provider keys, job references or paid work.
+    if (defaults) Object.assign(j, defaults);
     await openJob(j.id, j);
+    return j;
   } catch (e) {
     toast(e.message, 7000);
   } finally {
@@ -2234,8 +2249,7 @@ async function projectsDialog() {
   try {
     state = await request('/api/state');
     const projects = state.projects.slice();
-    if (state.example)
-      projects.unshift({ id: 'example', title: '花铃', status: 'done', engine: 'example' });
+    if (state.example) projects.unshift({ id: 'example', title: '花铃', status: 'done', engine: 'example' });
     const entries = projects.map((j, i) => {
       const detail =
         j.id === 'example'
@@ -2568,11 +2582,11 @@ function helpDialog() {
   sheet(
     '快速开始',
     '<ol><li><b>选一张图。</b>推荐单人、正脸、睁眼、闭嘴、发梢清晰的透明 PNG。也支持浅色纯底、JPEG 与 WebP，最大 30 MB。</li>' +
-      '<li><b>导入立绘。</b>先在本机检查。需要时点击定位，拖动眼睛、嘴心与下巴。先用本地草稿可免费试装。</li>' +
+      '<li><b>导入立绘。</b>先在本机检查。需要时点击定位，拖动眼睛、嘴心与下巴。先用本地草稿可免费试装。做好后到「制模设置」用原图另建精修项目。</li>' +
       '<li><b>选择通道。</b>RunningHub、ZZAI 和 Google Gemini 官方 API 用个人密钥，先确认再上传。使用 Flow 时，按交接包在网页提取图层并导回。</li>' +
       '<li><b>试镜与导出。</b>点击开播试镜，试听台词或导入本机录音。检查闭眼、开口、转头和发丝。到制模设置修改幅度后可本地重绑。VTS 包是运行模型，不含 Cubism 可编辑工程。</li></ol>' +
       '<h3>画布操作</h3><p class="note">滚轮缩放，拖动平移。点部件查看独立网格。双击滑杆或方向板释放控制。<br><kbd>空格</kbd> 播放　<kbd>B</kbd> 原画　<kbd>M</kbd> 网格　<kbd>K</kbd> 定位<br><kbd>0</kbd> 复位　<kbd>F</kbd> 专注　<kbd>Esc</kbd> 返回</p>' +
-      '<p class="note">网页预览读取制模网格和动作轨道。发丝惯性为近似预览，摄像头和麦克风在 VTube Studio 中启用。</p>' +
+      '<p class="note">网页预览读取制模网格和动作轨道。发丝惯性为近似预览，点面捕台可用本机摄像头试录。摄像头、录音都由你开启。导出后还需在 VTube Studio 里选择追踪设备。</p>' +
       '<div class="row"><span class="note">风笺 Atelier ' +
       escapeText(state?.version) +
       '</span><div class="space"></div>' +
@@ -2600,6 +2614,11 @@ on('help', helpDialog);
 on('close', closeSheet);
 on('import', chooseFile);
 on('first', chooseFile);
+on('trial', () => openJob('example'));
+on('openFace', () => {
+  if (!scene || !job) return;
+  window.open('/perform#' + job.id, '_blank', 'noopener');
+});
 on('export', exportsDialog);
 on('file', () => importFile($('file').files[0]), 'change');
 on('play', () => play(!playing));
@@ -2745,10 +2764,13 @@ async function start() {
   try {
     state = await request('/api/state');
     const [suggested, room] = location.hash.slice(1).split('/');
-    const first = state.projects.some((j) => j.id === suggested)
-      ? suggested
-      : (state.projects.find((q) => q.engine === 'authored' && q.status === 'done')?.id ??
-        (state.example ? 'example' : state.projects[0]?.id));
+    const first =
+      suggested === 'start'
+        ? null
+        : (suggested === 'example' && state.example) || state.projects.some((j) => j.id === suggested)
+          ? suggested
+          : (state.projects.find((q) => q.engine === 'authored' && q.status === 'done')?.id ??
+            state.projects[0]?.id);
     if (first) {
       await openJob(first);
       if (scene && ['live', 'intro'].includes(room) && first === suggested)
@@ -2757,6 +2779,8 @@ async function start() {
           if (room === 'intro') document.querySelector('button[data-shot="intro"]')?.click();
         }, 0);
     } else {
+      document.body.classList.add('begin');
+      show('trial', state.example);
       show('timeline', false);
       show('splash', true);
       setHeader();

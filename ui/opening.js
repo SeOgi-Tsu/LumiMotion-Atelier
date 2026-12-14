@@ -101,7 +101,7 @@
     const fan = ease(t, 1.3, 2.81) * (1 - ease(t, 3.32, 4.56));
     const full = Math.min(
       (h / (scene.height - top)) * (0.961 + 0.019 * ease(t, 0, 1.5) - 0.058 * fan),
-      (w * 0.74) / scene.width,
+      (w * (h > w ? 0.94 - 0.225 * fan : 0.74)) / scene.width,
     );
     const close = Math.min(h / (d * 4.87), w / (d * 4.7), (0.935 * h) / (m.jaw - top));
     const landing = Math.min((h * 0.314) / (5.18 * d), (w * 0.209) / scene.width);
@@ -122,6 +122,30 @@
     const offsets = scene.layers.map((p) => scatter(p, m));
     // A smaller horizontal stage is required for very wide half portraits.
     const unit = Math.min(scene.height - top, (w * 0.584) / full);
+    // Portrait shots use the headroom above the figure as another row.
+    // The hero, seams and facial masks stay assembled throughout.
+    function portraitSlot(layer) {
+      const key = layer.id.replace(/^_/, '');
+      const sign = layer.side === 'R' || /_R(?:_|$)/.test(key) ? -1 : 1;
+      const role = layer.role;
+      if (role === 'back' || key === 'back_hair') return [0.197, 0.187, 0.306, 0.3];
+      if (key.startsWith('hair_loose_')) return [0.865, 0.43, 0.16, 0.279];
+      if (key.startsWith('jacket_')) return [0.5 + sign * 0.37, 0.56, 0.176, 0.176];
+      if (role === 'veil' || key.startsWith('cape_')) return [0.5 + sign * 0.365, 0.69, 0.19, 0.282];
+      if (role === 'charm' || key.startsWith('pendant_'))
+        return layer.bounds[1] < m.shoulder + 0.091 * d
+          ? [0.35, 0.335, 0.07, 0.089]
+          : [0.658, 0.335, 0.101, 0.095];
+      if (role === 'bow' || key === 'bow_loops') return [0.52, 0.115, 0.245, 0.108];
+      if (role === 'ribbon' || key.startsWith('bow_tail')) return [0.52 + sign * 0.041, 0.197, 0.106, 0.136];
+      if (role === 'lock' || key.startsWith('hair_side_')) return [0.5 + sign * 0.31, 0.416, 0.16, 0.155];
+      if (key.endsWith('ring')) return [0.656, 0.21, 0.146, 0.12];
+      if (role === 'pin' || role === 'hairpin')
+        return sign < 0 ? [0.418, 0.24, 0.135, 0.09] : [0.834, 0.171, 0.215, 0.203];
+      if (role === 'ear') return [0.5 + sign * 0.2, 0.32, 0.13, 0.121];
+      if (role === 'tail') return [0.851, 0.811, 0.18, 0.243];
+      return null;
+    }
     function project(parts) {
       if ((!fan && t < 1.23) || t > 4.65) return;
       const line = 0.482 * scene.height,
@@ -156,6 +180,33 @@
           const dist = view / Math.max(view * 0.41, view - Z - vx * sa + vy * tilt);
           p.xy[j] = center + (tx + vx * ca * cr - vy * sr) * dist;
           p.xy[j + 1] = line + (ty + vx * ca * sr + vy * cr) * dist;
+        }
+        if (h > w && dx) {
+          const slot = portraitSlot(scene.layers[i]);
+          if (!slot) continue;
+          let l = Infinity,
+            r = -Infinity,
+            u = Infinity,
+            b = -Infinity;
+          for (let j = 0; j < p.xy.length; j += 2) {
+            l = Math.min(l, p.xy[j]);
+            r = Math.max(r, p.xy[j]);
+            u = Math.min(u, p.xy[j + 1]);
+            b = Math.max(b, p.xy[j + 1]);
+          }
+          const mx = (l + r) / 2,
+            my = (u + b) / 2,
+            fit = Math.min(
+              1.67,
+              (slot[2] * w) / (scale * Math.max(1, r - l)),
+              (slot[3] * h) / (scale * Math.max(1, b - u)),
+            );
+          const vx = (slot[0] * w - shift) / scale,
+            vy = ((slot[1] + 0.006 * Math.sin(3 * delay + 2 * drift)) * h - y) / scale;
+          for (let j = 0; j < p.xy.length; j += 2) {
+            p.xy[j] = blend(p.xy[j], vx + (p.xy[j] - mx) * fit, a);
+            p.xy[j + 1] = blend(p.xy[j + 1], vy + (p.xy[j + 1] - my) * fit, a);
+          }
         }
       }
     }

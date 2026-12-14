@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 
-from . import VERSION
+from . import VERSION, facekit
 from .export import read
 from .install import detect, install
 from .jobs import HAS_WB, ROOT
@@ -31,6 +31,8 @@ DOWNLOADS = {
 }
 PUBLIC = {"portrait.png", "thumb.png", "region.png"}
 MIME = {
+    ".mjs": "text/javascript; charset=utf-8",
+    ".wasm": "application/wasm",
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
@@ -62,7 +64,9 @@ class Service(ThreadingHTTPServer):
         self.instance = app_hash(manager.home)
         super().__init__((BASE, port), Handler)
         self.origin = "http://" + BASE + ":" + str(self.server_port)
-        self.samples = read(SAMPLE / "project.json") if (SAMPLE / "project.json").is_file() else None
+        self.samples = (
+            read(SAMPLE / "project.json") if (SAMPLE / "project.json").is_file() else None
+        )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -106,11 +110,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'",
-        )
+        stage = getattr(self, "face_stage", False)
+        devices = "camera=(self), microphone=(self)" if stage else "camera=(), microphone=()"
+        self.send_header("Permissions-Policy", devices + ", geolocation=()")
+        policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'"
+        if stage or getattr(self, "face_worker", False):
+            policy = policy.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+            policy += "; worker-src 'self'"
+        self.send_header("Content-Security-Policy", policy)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         try:
@@ -133,7 +140,9 @@ class Handler(BaseHTTPRequestHandler):
             h["Content-Disposition"] = 'attachment; filename="' + filename + '"'
         if gzip:
             h["Content-Encoding"] = "gzip"
-        mime = "application/json" if gzip else MIME.get(f.suffix.lower(), "application/octet-stream")
+        mime = (
+            "application/json" if gzip else MIME.get(f.suffix.lower(), "application/octet-stream")
+        )
         return self.reply(200, f.read_bytes(), mime, h)
 
     def content(self, maximum):
@@ -167,19 +176,34 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "无效路径。"})
         get = self.command in ("GET", "HEAD")
         m = self.server.manager
-        if get and path == "/":
-            html = (WEB / "index.html").read_text("utf8").replace("%%SESSION%%", self.server.token)
+        self.face_stage = get and path == "/perform"
+        self.face_worker = get and path == "/ui/face-worker.js"
+        if get and (path == "/" or self.face_stage):
+            page = "perform.html" if self.face_stage else "index.html"
+            html = (WEB / page).read_text("utf8").replace("%%SESSION%%", self.server.token)
             return self.reply(200, html, MIME[".html"])
         if get and path == "/health":
             return self.reply(
                 200, dict(app="lumimotion-atelier", instance=self.server.instance, version=VERSION)
             )
+        if get and len(parts) == 2 and parts[0] == "face-runtime":
+            data = facekit.valid_file(facekit.directory(m.home), parts[1])
+            if data is None:
+                return self.reply(404, {"error": "面捕组件不可用。"})
+            suffix = "." + parts[1].rsplit(".", 1)[-1]
+            return self.reply(200, data, MIME.get(suffix, "application/octet-stream"))
         if get and parts[0] == "ui":
             return self.file(WEB.joinpath(*parts[1:]), WEB)
         if not hmac.compare_digest(self.headers.get("X-Lumi-Session", ""), self.server.token):
             return self.reply(403, {"error": "页面需要重新加载。"})
         if not get and self.headers.get("Origin") != self.server.origin:
             return self.reply(403, {"error": "来源校验失败。"})
+        if path == "/api/face-kit":
+            if get:
+                return self.reply(200, facekit.inspect(m.home))
+            if self.body() != {"install": facekit.BUNDLE}:
+                raise NeedReview("请在面捕台选择准备组件。")
+            return self.reply(200, facekit.prepare(m.home))
         if get and path == "/api/install-target":
             return self.reply(200, dict(available=detect() is not None))
         if get and path == "/api/state":
@@ -334,7 +358,22 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_HEAD = handle_one
 
 
-def serve(manager, port=8768, launch=True):
+def studio_path(project=None, view="editor"):
+    if view == "start":
+        return "/#start"
+    if project is None and view == "editor":
+        return ""
+    if view not in ("editor", "face", "live", "intro") or not re.fullmatch(
+        r"(?:[a-f0-9]{32}|example)", project or ""
+    ):
+        raise NeedReview("请使用 list 中的本机项目 ID。")
+    if view == "face":
+        return "/perform#" + project
+    return "/#" + project + ("" if view == "editor" else "/" + view)
+
+
+def serve(manager, port=8768, launch=True, project=None, view="editor"):
+    suffix = studio_path(project, view)
     try:
         server = Service(manager, port)
     except OSError:
@@ -344,15 +383,15 @@ def serve(manager, port=8768, launch=True):
                 info = json.load(r)
             if info.get("instance") == app_hash(manager.home):
                 if launch:
-                    webbrowser.open(url)
-                print(url, flush=True)
+                    webbrowser.open(url + suffix)
+                print(url + suffix, flush=True)
                 return
         except (OSError, ValueError):
             pass
         server = Service(manager, 0)
-    print(server.origin, flush=True)
+    print(server.origin + suffix, flush=True)
     if launch:
-        webbrowser.open(server.origin)
+        webbrowser.open(server.origin + suffix)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

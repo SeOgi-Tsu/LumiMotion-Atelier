@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="session" content="%%SESSION%%" />
+    <title>风笺 Studio · 面捕台</title>
+    <link rel="icon" href="/ui/mark.svg" />
+    <link rel="stylesheet" href="/ui/perform.css" />
+    <script defer src="/ui/rig.js"></script>
+    <script defer src="/ui/stage.js"></script>
+    <script defer src="/ui/opening.js"></script>
+    <script defer src="/ui/face-map.js"></script>
+    <script defer src="/ui/video.js"></script>
+    <script defer src="/ui/take.js"></script>
+    <script defer src="/ui/perform.js"></script>
+  </head>
+  <body>
+    <header>
+      <a id="back" href="/" title="回到 Studio 编辑器"
+        ><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg><span>Studio 编辑器</span></a
+      >
+      <span class="separator"></span>
+      <img alt="" class="mark" src="/ui/mark.svg" />
+      <h1>面捕台</h1>
+      <span id="project">正在载入模型</span>
+      <div class="grow"></div>
+      <button id="takeList" hidden>查看录像</button>
+      <button id="record" class="primary" disabled><i></i><span>录制角色</span></button>
+    </header>
+    <main>
+      <section id="booth" aria-label="角色舞台">
+        <div id="view">
+          <div id="space">
+            <canvas id="under"></canvas
+            ><canvas id="model" aria-label="角色画布，移动鼠标或触碰画面试转头"></canvas
+            ><canvas id="hud" aria-hidden="true" hidden></canvas>
+          </div>
+          <div id="cue" role="status" hidden></div>
+          <div id="signal" aria-live="polite"><i></i><span>正在载入</span></div>
+          <button id="solo" title="隐藏控制区（F）" aria-label="隐藏控制区">
+            <svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></svg>
+          </button>
+          <div id="busy" role="status"><b>正在展开模型…</b><small>读取本机图层、网格与动作</small></div>
+        </div>
+        <footer>
+          <div id="swatch" aria-label="背景">
+            <button data-bg="night" title="星夜" aria-label="星夜" aria-pressed="true"></button>
+            <button data-bg="ivory" title="晨光" aria-label="晨光" aria-pressed="false"></button>
+            <button data-bg="green" title="绿幕" aria-label="绿幕" aria-pressed="false"></button>
+            <button data-bg="charcoal" title="深灰" aria-label="深灰" aria-pressed="false"></button>
+          </div>
+          <div class="switch" id="frames" aria-label="取景">
+            <button data-frame="face" aria-pressed="false">面部</button>
+            <button data-frame="half" aria-pressed="true">半身</button>
+            <button data-frame="all" aria-pressed="false">全身</button>
+          </div>
+          <div class="end">
+            <button id="ratio" title="切换横竖画幅" aria-label="切换横竖画幅">16 : 9</button>
+            <button id="still" title="保存纯角色画面" aria-label="保存画面">
+              <svg viewBox="0 0 24 24">
+                <path d="M3 6h5l2-3h4l2 3h5v14H3z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+            </button>
+          </div>
+        </footer>
+      </section>
+      <aside id="desk" aria-label="面捕设置" inert>
+        <section>
+          <div class="row">
+            <h2>跟踪方式</h2>
+            <button class="link" id="recenter" disabled>重新校准</button>
+          </div>
+          <div id="modes" class="switch">
+            <button id="mouse" aria-pressed="true">
+              <svg viewBox="0 0 24 24"><path d="M5 3l15 9-6 1 4 6-4 2-3-7-5 4z" /></svg>鼠标跟随
+            </button>
+            <button id="camera" aria-pressed="false">
+              <svg viewBox="0 0 24 24">
+                <rect x="2" y="5" width="14" height="14" rx="3" />
+                <path d="M16 10l6-4v12l-6-4" /></svg
+              >摄像头
+            </button>
+          </div>
+          <p id="hint">把鼠标移到画面上，看看眼神、头和肩膀怎样跟随。</p>
+          <div id="devices" hidden>
+            <button class="primary wide" id="startCam">开启摄像头</button>
+            <div class="row micro">
+              <label><input type="checkbox" checked id="mirror" />镜像方向</label
+              ><span>本机识别 · 不显示真人</span>
+            </div>
+          </div>
+          <p class="error" id="warning" role="alert" hidden></p>
+          <div class="meterbox">
+            <div class="row">
+              <span>动作读数 <small id="sampling" title="最近的模型预览刷新率"></small></span
+              ><button class="link" id="display" aria-pressed="false">叠到画面</button>
+            </div>
+            <div id="meters"></div>
+          </div>
+        </section>
+        <section>
+          <div class="row">
+            <h2>动作排练</h2>
+            <button class="link" id="intro">播放拆件开场</button>
+          </div>
+          <div id="acting">
+            <div class="faces" id="expressions"></div>
+            <div class="row motion">
+              <select id="gesture" aria-label="试播动作"></select
+              ><button id="move">播放动作</button>
+            </div>
+            <div class="row letters">
+              <span>口型</span>
+              <div id="vowels"></div>
+            </div>
+          </div>
+          <p id="own" hidden>面捕时表情和开口由你控制。正对镜头，眨眼后说一句话，再安静一秒。</p>
+        </section>
+        <section id="taste">
+          <div class="row">
+            <h2>跟随手感</h2>
+            <button id="reset" class="link">恢复默认</button>
+          </div>
+          <div id="levels"></div>
+        </section>
+        <div class="bottom">
+          网页面捕用于试演和录制。<a id="toExport" href="/">回 Studio 导出 VTS 模型 ↗</a>
+        </div>
+      </aside>
+    </main>
+    <div role="status" id="message" hidden></div>
+    <dialog id="take">
+      <form method="dialog">
+        <div class="row">
+          <h2>录制角色</h2>
+          <button title="关闭" aria-label="关闭" class="close">×</button>
+        </div>
+      </form>
+      <div id="options">
+        <p id="summary"></p>
+        <div class="fields">
+          <label><input type="checkbox" id="spoken" />同时录制我的麦克风</label>
+          <label><input type="checkbox" id="overlay" />画面显示跟踪读数</label>
+          <label><input type="checkbox" id="guide" />12 秒动作提示，结束时自动停录</label>
+          <label><input type="checkbox" id="opening" />先播放拆件开场，再接管角色</label>
+        </div>
+        <p class="note" id="details">
+          画面只录角色和所选读数，动作提示不会入镜。勾选麦克风可同时保留独立声音。最长 60 秒，关闭前请保存。
+        </p>
+        <button id="startTake" class="primary wide">开始录制</button>
+      </div>
+      <div id="result" hidden>
+        <video controls playsinline id="preview" aria-label="上次录制的角色录像"></video>
+        <p id="takeMeta"></p>
+        <div class="row downloads">
+          <a class="primary" download id="saveVideo">保存原片</a><button id="smooth">逐帧导出 60 fps</button
+          ><button id="saveTrack">保存动作轨</button>
+        </div>
+        <p id="exportStatus" role="status" class="note"></p>
+        <div class="row downloads">
+          <a id="saveSmooth" class="primary" download hidden>保存 60 帧版</a
+          ><a download id="saveVoice" hidden>单存声音</a><button id="again">再录一条</button>
+        </div>
+        <p class="note">再录前先保存需要的版本。动作轨只包含角色参数，不含真人画面、声音、镜头或拆件位移。</p>
+      </div>
+    </dialog>
+  </body>
+</html>

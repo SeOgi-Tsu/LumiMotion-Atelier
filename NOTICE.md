@@ -23,6 +23,10 @@
 | Pillow | [Pillow](https://pypi.org/project/Pillow/12.1.1/) | `runtime/Lib/site-packages/pillow-12.1.1.dist-info/licenses/` |
 | OpenCV | [opencv-python-headless](https://pypi.org/project/opencv-python-headless/4.12.0.88/) | `runtime/Lib/site-packages/cv2/LICENSE.txt` 和 `LICENSE-3RD-PARTY.txt` |
 
+## 可选的本机面部识别
+
+摄像头模式使用 [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js)。点准备组件后，工作室下载 [@mediapipe/tasks-vision 0.10.32](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32) 的浏览器模块和 WASM 文件，以及 Google 托管的 [Face Landmarker 模型](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)。本项目没有在发行包内重新分发这些文件。源代码及模型条款分别参见 [MediaPipe 上游项目](https://github.com/google-ai-edge/mediapipe) 和 [模型说明](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker)。应用自行实现参数映射、校准、动作插值和角色录像。用户素材不作为这些依赖下载请求的输入。
+
 ## 第三方产品
 
 Live2D、Cubism、VTube Studio、RunningHub、ZZAI、Google Flow、Gemini 和 Nano Banana 等名称用于说明兼容格式或外部服务。风笺为独立项目。仓库与便携包均不包含 Cubism Editor、Cubism Core、Live2D SDK、VTube Studio、第三方服务凭据、图像生成权重或语音合成权重。网页只读取风笺自己保存的插值数据，不能直接加载任意第三方 MOC3。

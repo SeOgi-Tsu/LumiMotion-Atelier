@@ -55,9 +55,19 @@ def main():
     serve = cmd.add_parser("serve")
     serve.add_argument("--port", type=int, default=8768)
     serve.add_argument("--no-open", action="store_true")
+    serve.add_argument("--project", help="要打开的本机项目 ID")
+    serve.add_argument(
+        "--view", choices=("editor", "start", "face", "live", "intro"), default="editor"
+    )
     kit = cmd.add_parser("flow-kit", help="导出 Google Flow 工作图和分层说明")
     kit.add_argument("image", type=Path)
     kit.add_argument("--out", type=Path, required=True, help="目标 ZIP 路径")
+    face = cmd.add_parser(
+        "face-kit", help="检查面捕组件，明确选择 --install 或 --from-dir 才会安装"
+    )
+    group = face.add_mutually_exclusive_group()
+    group.add_argument("--install", action="store_true")
+    group.add_argument("--from-dir", type=Path)
     cmd.add_parser("doctor")
     cmd.add_parser("list")
     copy = cmd.add_parser("install", help="明确安装到 Windows Steam VTS 的新模型文件夹")
@@ -101,7 +111,19 @@ def main():
     if args.action in (None, "serve"):
         from atelier.server import serve as run
 
-        return run(manager, getattr(args, "port", 8768), not getattr(args, "no_open", False))
+        return run(
+            manager,
+            getattr(args, "port", 8768),
+            not getattr(args, "no_open", False),
+            getattr(args, "project", None),
+            getattr(args, "view", "editor"),
+        )
+    if args.action == "face-kit":
+        from atelier import facekit
+
+        if args.install or args.from_dir is not None:
+            return result(facekit.prepare(manager.home, args.from_dir))
+        return result(facekit.inspect(manager.home))
     if args.action == "doctor":
         import cv2
         import numpy
@@ -214,7 +236,8 @@ def main():
             not files
             or len(files) > flow.MAX_FILES
             or any(
-                not f.is_file() or f.is_symlink() or f.stat().st_size > flow.MAX_IMPORT for f in files
+                not f.is_file() or f.is_symlink() or f.stat().st_size > flow.MAX_IMPORT
+                for f in files
             )
         ):
             raise NeedReview("请提供全画布 PNG 文件夹或 ZIP，最多 16 张。")

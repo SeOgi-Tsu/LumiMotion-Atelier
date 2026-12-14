@@ -176,29 +176,69 @@ class Painter {
       gl.bufferData(target, data, mode);
       return b;
     }
-    this.buffers = this.rig.parts.map((o) => ({
-      v: buffer(gl.ARRAY_BUFFER, o.xy, gl.DYNAMIC_DRAW),
-      u: buffer(gl.ARRAY_BUFFER, o.uv, gl.STATIC_DRAW),
-      i: buffer(gl.ELEMENT_ARRAY_BUFFER, o.tri, gl.STATIC_DRAW),
-    }));
+    this.buffers = [];
+    this.ranges = [];
+    const parts = this.rig.parts;
+    this.maskBits = new Uint8Array(parts.length);
+    this.stencilPlanes = Math.max(1, Math.min(8, gl.getParameter(gl.STENCIL_BITS)));
+    // Pack consecutive meshes into shared buffers once. Stay within WebGL 1
+    // index limits even on devices without OES_element_index_uint.
+    for (let first = 0; first < parts.length;) {
+      let end = first,
+        vertices = 0,
+        count = 0;
+      while (end < parts.length) {
+        const part = parts[end];
+        const size = part.xy.length / 2;
+        if (end > first && vertices + size > 65535) break;
+        vertices += size;
+        count += part.tri.length;
+        end++;
+      }
+      const uv = new Float32Array(vertices * 2);
+      const tri = new Uint16Array(count);
+      let at = 0,
+        offset = 0;
+      const page = this.buffers.length;
+      for (let i = first; i < end; i++) {
+        const p = parts[i];
+        this.ranges.push({ page, at, offset, count: p.tri.length });
+        uv.set(p.uv, at);
+        for (let k = 0; k < p.tri.length; k++) tri[offset + k] = p.tri[k] + at / 2;
+        at += p.xy.length;
+        offset += p.tri.length;
+      }
+      this.buffers.push({
+        xy: new Float32Array(vertices * 2),
+        first,
+        end,
+        v: buffer(gl.ARRAY_BUFFER, vertices * 8, gl.STREAM_DRAW),
+        u: buffer(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW),
+        i: buffer(gl.ELEMENT_ARRAY_BUFFER, tri, gl.STATIC_DRAW),
+      });
+      first = end;
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0, 0, 0, 0);
   }
-  object(index, stencil = false) {
+  object(index, count, stencil = false) {
     const gl = this.gl,
       p = this.rig.parts[index],
-      b = this.buffers[index];
-    gl.bindBuffer(gl.ARRAY_BUFFER, b.v);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, p.xy);
-    gl.vertexAttribPointer(this.vertex, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, b.u);
-    gl.vertexAttribPointer(this.uv, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.i);
+      range = this.ranges[index],
+      b = this.buffers[range.page];
+    if (this.boundPage !== range.page) {
+      this.boundPage = range.page;
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.v);
+      gl.vertexAttribPointer(this.vertex, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.u);
+      gl.vertexAttribPointer(this.uv, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.i);
+    }
     gl.uniform1f(this.opacity, stencil ? 1 : clamp(p.op));
     gl.uniform1f(this.cutoff, stencil ? 0.24 : 0);
     gl.bindTexture(gl.TEXTURE_2D, this.maps[p.tex]);
-    gl.drawElements(gl.TRIANGLES, p.tri.length, gl.UNSIGNED_SHORT, 0);
+    gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, range.offset * 2);
   }
   draw(values, view, project = null) {
     const { scale: s, x, y } = view,
@@ -208,28 +248,72 @@ class Painter {
     if (project) project(parts);
     if (!this.gl) return this.affinePreview(parts, view);
     const gl = this.gl;
+    this.boundPage = -1;
+    for (const b of this.buffers) {
+      for (let i = b.first; i < b.end; i++) b.xy.set(parts[i].xy, this.ranges[i].at);
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.v);
+      gl.bufferData(gl.ARRAY_BUFFER, b.xy, gl.STREAM_DRAW);
+    }
     gl.viewport(0, 0, w, h);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    // Retain a bit per active clipping parent, including interleaved eyes.
+    // Wipe the stencil only once per frame or when its planes are exhausted.
+    gl.stencilMask(0xff);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     gl.uniform4f(this.view, (2 * s) / w, (-2 * s) / h, (2 * x) / w - 1, 1 - (2 * y) / h);
+    const bits = this.maskBits;
+    bits.fill(0);
+    let used = 0;
+    let clipping = false;
     for (let i = 0; i < parts.length; i++) {
       const m = parts[i];
       if (m.op < 0.001 || this.hidden.has(m.id)) continue;
       if (m.mask >= 0) {
         if (this.hidden.has(parts[m.mask].id)) continue;
-        gl.enable(gl.STENCIL_TEST);
-        gl.stencilMask(255);
-        gl.clear(gl.STENCIL_BUFFER_BIT);
-        gl.colorMask(false, false, false, false);
-        gl.stencilFunc(gl.ALWAYS, 1, 255);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-        this.object(m.mask, true);
-        gl.colorMask(true, true, true, true);
-        gl.stencilFunc(gl.EQUAL, 1, 255);
-        gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+        if (!clipping) {
+          gl.enable(gl.STENCIL_TEST);
+          clipping = true;
+        }
+        let bit = bits[m.mask];
+        if (!bit) {
+          if (used === this.stencilPlanes) {
+            gl.stencilMask(0xff);
+            gl.clear(gl.STENCIL_BUFFER_BIT);
+            bits.fill(0);
+            used = 0;
+          }
+          bit = bits[m.mask] = 1 << used++;
+          gl.stencilMask(bit);
+          gl.colorMask(false, false, false, false);
+          gl.stencilFunc(gl.ALWAYS, bit, bit);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+          this.object(m.mask, this.ranges[m.mask].count, true);
+          gl.colorMask(true, true, true, true);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+        }
+        gl.stencilFunc(gl.EQUAL, bit, bit);
+      } else if (clipping) {
+        gl.disable(gl.STENCIL_TEST);
+        clipping = false;
       }
-      this.object(i);
-      if (m.mask >= 0) gl.disable(gl.STENCIL_TEST);
+      // Keep painter's order. Merge adjacent spans only when all GL state
+      // agrees. Mask, alpha, page, texture and hidden boundaries are strict.
+      const begin = i;
+      let count = this.ranges[i].count;
+      while (i + 1 < parts.length) {
+        const n = parts[i + 1];
+        if (
+          this.ranges[begin].page !== this.ranges[i + 1].page ||
+          m.mask !== n.mask ||
+          m.tex !== n.tex ||
+          m.op !== n.op ||
+          this.hidden.has(n.id)
+        )
+          break;
+        count += this.ranges[++i].count;
+      }
+      this.object(begin, count);
     }
+    if (clipping) gl.disable(gl.STENCIL_TEST);
   }
   // A compact Canvas fallback for machines with GPU acceleration disabled.
   // Each part is fitted independently. The exported model keeps all vertices.
@@ -311,7 +395,7 @@ class Painter {
     if (!this.gl) return;
     const gl = this.gl;
     this.maps.forEach((x) => gl.deleteTexture(x));
-    for (const b of this.buffers) Object.values(b).forEach((x) => gl.deleteBuffer(x));
+    for (const b of this.buffers) [b.v, b.u, b.i].forEach((x) => gl.deleteBuffer(x));
     gl.deleteProgram(this.program);
   }
 }

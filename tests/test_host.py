@@ -8,12 +8,12 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from atelier.jobs import Manager
-from atelier.server import Service
+from atelier.server import Handler, Service
 
 
 class Host(unittest.TestCase):
@@ -54,6 +54,25 @@ class Host(unittest.TestCase):
         except HTTPError as e:
             with e:
                 return e.code, e.read()
+
+    def test_tab_closed_mid_response(self):
+        for status in (200, 404):
+            for stage in ("headers", "body"):
+                with self.subTest(status=status, stage=stage):
+                    h = Handler.__new__(Handler)
+                    h.command = "GET"
+                    h.close_connection = False
+                    h.send_response = Mock()
+                    h.send_header = Mock()
+                    h.end_headers = Mock()
+                    h.wfile = Mock()
+                    stop = h.end_headers if stage == "headers" else h.wfile.write
+                    stop.side_effect = ConnectionAbortedError()
+                    h.route = lambda: h.reply(status, b"frame")
+                    h.handle_one()
+                    self.assertTrue(h.close_connection)
+                    h.send_response.assert_called_once_with(status)
+                    stop.assert_called_once()
 
     def test_loopback(self):
         self.assertIn("connect-src 'self'", self.policy)

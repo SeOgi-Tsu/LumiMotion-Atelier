@@ -113,9 +113,14 @@ class Handler(BaseHTTPRequestHandler):
         )
         for k, v in (headers or {}).items():
             self.send_header(k, v)
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(data)
+        try:
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+            # A tab can close mid-download, including during an error reply.
+            # Retrying the response on this socket only yields another error.
+            self.close_connection = True
 
     def file(self, f, root, filename=None, gzip=False):
         f = f.resolve()
@@ -317,8 +322,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_one(self):
         try:
             self.route()
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
-            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+            self.close_connection = True
         except (NeedReview, CloudError) as e:
             self.reply(422, dict(error=str(e)[:200]))
         except (TypeError, KeyError, ValueError, UnicodeError, AttributeError):
